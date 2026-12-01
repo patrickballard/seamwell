@@ -32,7 +32,8 @@ Open http://127.0.0.1:3100, click **New thread**, give it the full path to a git
    - Codex: `codex exec --json …`. Follow-ups use `codex exec resume <thread>`.
 3. Turns each agent's JSON-lines output into one event format (`lib/types.ts`), saves it to `~/.patchbay/events/<id>.jsonl`, and streams it to the browser over server-sent events.
 4. **Changes** shows `git diff` against the thread's starting commit, new files included.
-5. **Archive** commits any uncommitted work to the thread's branch, then removes the worktree. The branch stays, so nothing is lost. Merge it or open a PR from it as usual.
+5. **Open pull request** pushes the branch and opens a PR (see [Pull requests](#pull-requests)).
+6. **Archive** commits any uncommitted work to the thread's branch, then removes the worktree. The branch stays, so nothing is lost.
 
 Permissions are set per thread:
 
@@ -86,13 +87,31 @@ Bad and warning items in the inbox have a **Fix with agent…** button. It build
 
 The per-thread MCP config holds tokens, so it's written to `~/.patchbay/mcp/<thread>.json` with mode 600 and deleted on archive. `threads.json` is mode 600 too, because it holds the approval tokens.
 
+## Pull requests
+
+**Open pull request** in a thread's toolbar asks before anything leaves your Mac. The sheet shows the branch, the base, the remote and the PR's title and description, and you can edit both. Then Patchbay:
+
+1. Commits any uncommitted work in the worktree (`snapshotWorktree`), with the PR title as the message.
+2. Pushes `pb/…` to the repo's `origin` with `git push -u`. It never force-pushes, and git is told not to wait on a password prompt.
+3. Opens the PR with `gh pr create`, if the [GitHub CLI](https://cli.github.com) is installed and signed in to origin's host (`gh auth status --hostname …`). The base is the branch your checkout was on when the thread started, if origin has it, else origin's default branch.
+
+Without `gh`, or when origin isn't on GitHub, the branch is still pushed and the sheet says why there's no PR. For a GitHub origin it also links to the compare page, where you can open the PR yourself. If the push itself fails, you get git's error and the exact `git push` command to run.
+
+**Description:** the agent's last message, which is usually its summary. Threads started from the inbox add the inbox item and the evidence from the context pack, in a collapsed code block, so @mentions and markdown in service data don't render. Patchbay adds no attribution.
+
+**CI:** the PR shows as a chip next to the branch, with its number and CI state: Checks passed, 2 failing, Checks running, Merged. While the thread is open, Patchbay polls `gh pr view --json state,statusCheckRollup` every minute. Hover the chip for each check. Polling stops once the PR is merged or closed.
+
+**Fix CI** appears when checks fail. It sends the failing checks' names and links, plus the last 120 lines of each failed GitHub Actions run (`gh run view --log-failed`), to the agent as a follow-up turn. That turn resumes the agent's session and keeps the thread's permission mode. Logs are fenced as untrusted data, like the context pack. When the agent has finished, **Push changes** pushes the fix to the same PR.
+
+Patchbay never merges, closes or force-pushes a PR.
+
 ## Tests
 
 ```bash
 npm test
 ```
 
-Unit tests, run against fixtures.
+Unit tests, run against fixtures. Tests write to a temp folder, never to `~/.patchbay`. The pull request tests use real git with a local bare repo as `origin` and a fake `gh`.
 
 ```bash
 npm run dev:fake
@@ -102,9 +121,9 @@ npm run dev:fake
 npm run smoke
 ```
 
-The second command is an end-to-end smoke test, 37 checks, run against a server started with the first. It uses real HTTP, real git worktrees and the fake agent. The fake agent calls the approval tool exactly as Claude Code does, so the whole Ask me flow is covered without spending anything. It also connects a public GitHub repo to check the board against the live API.
+The second command is an end-to-end smoke test, 54 checks, run against a server started with the first. It uses real HTTP, real git worktrees and the fake agent. The fake agent calls the approval tool exactly as Claude Code does, so the whole Ask me flow is covered without spending anything. It also connects a public GitHub repo to check the board against the live API.
 
-Runs each connector against fixtures shaped like the real API responses, plus the inbox ordering and credential masking. Tests write to a temp folder, never to `~/.patchbay`.
+The smoke test also opens pull requests without touching GitHub. `dev:fake` swaps in `scripts/fake-gh.js` for the GitHub CLI. Each test repo's `origin` is a URL on `github.smoke.test`, a host that can't resolve, and `git config url.<bare>.insteadOf` rewrites it to a local bare repo. So every push lands on your machine. The fake `gh` opens PRs, reports a failing check and serves a log, so the full flow is covered: push, open, poll CI, Fix CI, push again. A second repo with a plain local remote covers the fallback without `gh`.
 
 ## Layout
 
@@ -114,6 +133,7 @@ lib/
   runtime.ts   Spawns and stops turns, event bus
   store.ts     Thread index and event logs on disk
   git.ts       Worktree create / diff / snapshot / remove
+  pr.ts        Push, open the PR with gh, CI status, Fix CI prompt
   http.ts      Localhost-only guard and JSON helpers
   board/
     connectors/  github, vercel, sentry, stripe, posthog
@@ -125,7 +145,7 @@ lib/
     mcp.ts       Per-thread MCP config: approval server and vendor servers
   approvals.ts   Approval gate
   pending.ts     Approvals waiting on you
-app/api/       threads, events (SSE), messages, stop, diff, approvals, agents, board, connections, fix/context, mcp
+app/api/       threads, events (SSE), messages, stop, diff, approvals, pr, pr/fix-ci, agents, board, connections, fix/context, mcp
 app/ui/        App shell, board, connections, thread view, diff view, new-thread dialog
 ```
 
@@ -138,6 +158,7 @@ Add an agent by writing an adapter in `lib/agents.ts`. It needs `args()` to buil
 | `PATCHBAY_DATA` | `~/.patchbay` | Thread index, event logs, worktrees |
 | `PATCHBAY_CLAUDE_BIN` | `claude` | Path to the Claude Code CLI |
 | `PATCHBAY_CODEX_BIN` | `codex` | Path to the Codex CLI |
+| `PATCHBAY_GH_BIN` | `gh` | Path to the GitHub CLI, used for pull requests and CI |
 
 ## Security
 
@@ -153,11 +174,13 @@ Tested end to end with Claude Code 2.1: create a thread, stream the work, follow
 
 Phase 3 was run end to end in demo mode with real Claude Code on a repo containing the demo bug. The agent got the Sentry item's context pack, found the renamed field, fixed it, added a test, and asked to run commands. Each approval card worked, and the turn finished with the tests passing. The vendor MCP servers haven't been run with real credentials.
 
+Pull requests have only been run against local bare remotes with the fake `gh`. They haven't been run against GitHub yet. The `gh` calls follow gh 2.x's documented flags and JSON fields, so check the first real PR and its CI chip.
+
 Board connectors are tested against fixtures and against the real GitHub and Stripe APIs' auth-failure responses. They haven't run against real accounts yet: the first time you connect each one, check the numbers against the service's own dashboard.
 
 ## Ideas for later
 
-- Open a pull request from a finished thread, and watch the Sentry issue after merge.
+- Watch the Sentry issue after a thread's PR is merged.
 - Rules that draft fix threads for new regressions automatically (drafted, not run).
 - Keychain storage for tokens.
 - Codex approvals once `codex exec` offers an external permission hook.

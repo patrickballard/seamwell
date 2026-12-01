@@ -35,6 +35,38 @@ export interface Thread {
   allowedTools?: string[];
   /** Secret the agent presents to Patchbay's own MCP endpoint. Never sent to the browser. */
   mcpToken?: string;
+  /** The branch your checkout was on when the thread started: the pull request's base. */
+  baseBranch?: string;
+  /** When Patchbay last pushed the thread's branch to origin. */
+  pushedAt?: number;
+  /** The pull request opened from this thread's branch. */
+  pr?: PullRequest;
+}
+
+export type CheckState = "pass" | "fail" | "pending" | "skip";
+
+export interface CiCheck {
+  name: string;
+  state: CheckState;
+  url?: string;
+}
+
+export interface CiStatus {
+  /** "none" when the PR has no checks at all. */
+  state: "passing" | "failing" | "pending" | "none";
+  checks: CiCheck[];
+  /** Set when the last poll failed; the rest is the previous answer. */
+  error?: string;
+}
+
+export interface PullRequest {
+  url: string;
+  number: number;
+  /** As gh's --repo takes it: OWNER/NAME on github.com, HOST/OWNER/NAME elsewhere. */
+  repo: string;
+  base?: string;
+  state: "open" | "merged" | "closed";
+  ci?: CiStatus;
 }
 
 export type ThreadEventKind =

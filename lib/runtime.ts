@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
 import { EventEmitter } from "node:events";
 import readline from "node:readline";
 import { randomBytes } from "node:crypto";
@@ -6,6 +7,7 @@ import { ADAPTERS } from "./agents";
 import { configFor } from "./board/service";
 import { APPROVAL_TOOL, writeMcpConfig } from "./fix/mcp";
 import { pendingCount } from "./pending";
+import { fetchStatus } from "./pr";
 import { appendEvent, getThread, patchThread } from "./store";
 import type { NewEvent, Thread, ThreadEvent, ThreadView } from "./types";
 
@@ -43,6 +45,16 @@ export function update(id: string, patch: Partial<Thread>) {
   const t = patchThread(id, patch);
   if (t) bus.emit(`thread:${id}`, view(t));
   return t;
+}
+
+/** Refreshes an open PR's state and CI from GitHub; open views get the change over the thread stream. */
+export async function refreshPr(t: Thread): Promise<Thread> {
+  if (!t.pr || t.pr.state !== "open") return t;
+  const s = await fetchStatus(t.pr, fs.existsSync(t.worktreePath) ? t.worktreePath : t.repoPath);
+  const pr = { ...t.pr, state: s.state, ci: s.ci };
+  // Only write when something changed: every write moves the thread to the top of the list.
+  if (JSON.stringify(pr) === JSON.stringify(t.pr)) return t;
+  return update(t.id, { pr }) ?? t;
 }
 
 export class BusyError extends Error {}

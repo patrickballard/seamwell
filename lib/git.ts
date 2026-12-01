@@ -39,6 +39,15 @@ export async function snapshotWorktree(worktree: string, message: string): Promi
   return true;
 }
 
+/** The branch a checkout is on, or undefined when HEAD is detached. */
+export async function currentBranch(repo: string): Promise<string | undefined> {
+  try {
+    return (await git(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"])).trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function removeWorktree(repo: string, worktreePath: string) {
   await git(repo, ["worktree", "remove", "--force", worktreePath]);
 }

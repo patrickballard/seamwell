@@ -34,7 +34,7 @@ export interface ContextDeps {
   demo: boolean;
 }
 
-const LABEL: Record<ServiceId, string> = { github: "GitHub", vercel: "Vercel", sentry: "Sentry", stripe: "Stripe", posthog: "PostHog" };
+export const LABEL: Record<ServiceId, string> = { github: "GitHub", vercel: "Vercel", sentry: "Sentry", stripe: "Stripe", posthog: "PostHog" };
 const RANK = { bad: 0, warn: 1, info: 2, ok: 3, neutral: 4 } as const;
 const WINDOW = 3 * HOUR;
 const MAX_SECTION = 6000;
@@ -174,7 +174,7 @@ async function attempt(title: string, fn: () => Promise<Section[]>): Promise<Sec
  * Everything gathered from services is untrusted: error messages, commit messages, build logs and
  * PR titles can contain text written by anyone. Fence it so the agent treats it as evidence, not orders.
  */
-function fence(s: Section) {
+export function fence(s: Pick<Section, "title" | "body">) {
   const body = s.body.replace(/<\/?untrusted-data>/gi, "");
   return `<untrusted-data source="${s.title.replace(/"/g, "'")}">\n${body}\n</untrusted-data>`;
 }

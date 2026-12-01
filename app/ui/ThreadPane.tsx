@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ThreadEvent, ThreadView } from "@/lib/types";
+import type { PullRequest, ThreadEvent, ThreadView } from "@/lib/types";
 import DiffView from "./DiffView";
-import { IconArchive, IconArrowUp, IconBranch, IconChevron, IconStop, ToneGlyph } from "./Icons";
+import { IconArchive, IconArrowUp, IconBranch, IconChevron, IconPullRequest, IconStop, IconWrench, ToneGlyph } from "./Icons";
+import PrSheet from "./PrSheet";
 
 const AGENT_LABEL: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 const STATUS_LABEL: Record<string, string> = {
@@ -15,6 +16,27 @@ const STATUS_LABEL: Record<string, string> = {
 };
 const PERMISSION_LABEL: Record<string, string> = { edits: "Edits only", ask: "Ask me", full: "Full auto" };
 const MAX_OUTPUT = 6000;
+const PR_POLL_MS = 60_000;
+
+function prChip(pr: PullRequest): { cls: string; dot: string; label: string; title: string } {
+  if (pr.state === "merged") return { cls: "ci-merged", dot: "info", label: "Merged", title: "Merged" };
+  if (pr.state === "closed") return { cls: "", dot: "", label: "Closed", title: "Closed without merging" };
+  const ci = pr.ci;
+  const failing = ci?.checks.filter((c) => c.state === "fail") ?? [];
+  const names = (ci?.checks ?? []).map((c) => `${c.state === "fail" ? "✕" : c.state === "pass" ? "✓" : c.state === "skip" ? "–" : "…"} ${c.name}`).join("\n");
+  const note = ci?.error ? `\nLast refresh failed: ${ci.error}` : "";
+  if (!ci) return { cls: "", dot: "", label: "Checking CI…", title: "Waiting for the first CI poll" };
+  switch (ci.state) {
+    case "failing":
+      return { cls: "ci-failing", dot: "bad", label: `${failing.length} failing`, title: names + note };
+    case "pending":
+      return { cls: "", dot: "running", label: "Checks running", title: names + note };
+    case "passing":
+      return { cls: "", dot: "ok", label: "Checks passed", title: names + note };
+    default:
+      return { cls: "", dot: "", label: "No checks", title: `No CI checks reported${note}` };
+  }
+}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function summarise(tool: string | undefined, input: any): string {
@@ -46,6 +68,10 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
   const [missing, setMissing] = useState(false);
   const [denyNote, setDenyNote] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState("");
+  const [prSheet, setPrSheet] = useState(false);
+  const [unpushed, setUnpushed] = useState(false);
+  const [prVersion, setPrVersion] = useState(0);
+  const [fixing, setFixing] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const wasRunning = useRef(false);
@@ -54,7 +80,10 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
     const es = new EventSource(`/api/threads/${id}/events`);
     es.addEventListener("thread", (e) => {
       const next = JSON.parse((e as MessageEvent).data) as ThreadView;
-      if (wasRunning.current && !next.running) setDiffVersion((v) => v + 1);
+      if (wasRunning.current && !next.running) {
+        setDiffVersion((v) => v + 1);
+        setPrVersion((v) => v + 1);
+      }
       wasRunning.current = next.running;
       setThread(next);
     });
@@ -68,6 +97,28 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
     };
     return () => es.close();
   }, [id]);
+
+  // While the thread is open: refresh the PR's CI every minute (the server pushes changes over the
+  // stream) and learn whether there's work origin hasn't seen yet.
+  const hasPr = !!thread?.pr;
+  const prOpen = thread?.pr?.state === "open";
+  useEffect(() => {
+    if (!hasPr) return;
+    let live = true;
+    const poll = async () => {
+      if (document.hidden && prOpen) return;
+      try {
+        const res = await fetch(`/api/threads/${id}/pr`);
+        if (res.ok && live) setUnpushed(!!(await res.json()).unpushed);
+      } catch {}
+    };
+    void poll();
+    const timer = prOpen ? setInterval(poll, PR_POLL_MS) : undefined;
+    return () => {
+      live = false;
+      if (timer) clearInterval(timer);
+    };
+  }, [id, hasPr, prOpen, prVersion]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -124,6 +175,17 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
     }
   }
 
+  async function fixCi() {
+    setErr("");
+    setFixing(true);
+    const res = await fetch(`/api/threads/${id}/pr/fix-ci`, { method: "POST" });
+    setFixing(false);
+    if (res.ok) {
+      pinned.current = true;
+      setTab("activity");
+    } else setErr((await res.json()).error ?? "Couldn't send the CI failures to the agent.");
+  }
+
   function copyChip(label: string, text: string) {
     void copy(text);
     setCopied(label);
@@ -144,6 +206,15 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
 
   return (
     <>
+      {prSheet && (
+        <PrSheet
+          thread={thread}
+          onClose={() => {
+            setPrSheet(false);
+            setPrVersion((v) => v + 1);
+          }}
+        />
+      )}
       <div
         className="scroll"
         ref={scroller}
@@ -156,6 +227,23 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
           <div className="toolbar-row">
             <h1 title={thread.title}>{thread.title}</h1>
             <div className="actions">
+              {thread.pr?.state === "open" && thread.pr.ci?.state === "failing" && !thread.running && (
+                <button className="btn" onClick={fixCi} disabled={fixing} title="Send the failing checks and their logs to the agent">
+                  <IconWrench size={13} /> {fixing ? "Reading logs…" : "Fix CI"}
+                </button>
+              )}
+              {!thread.pr ? (
+                <button className="btn tinted" disabled={thread.running} onClick={() => setPrSheet(true)}>
+                  <IconPullRequest size={13} /> Open pull request
+                </button>
+              ) : (
+                thread.pr.state === "open" &&
+                unpushed && (
+                  <button className="btn tinted" disabled={thread.running} onClick={() => setPrSheet(true)}>
+                    <IconArrowUp size={13} /> Push changes
+                  </button>
+                )
+              )}
               {thread.running && (
                 <button className="btn destructive" onClick={stop}>
                   <IconStop size={13} /> Stop
@@ -192,6 +280,17 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
                 <IconBranch size={12} />
                 {copied === "branch" ? "Copied" : thread.branch}
               </button>
+              {thread.pr &&
+                (() => {
+                  const c = prChip(thread.pr);
+                  return (
+                    <a className={`chip ${c.cls}`} href={thread.pr.url} target="_blank" rel="noreferrer" title={c.title}>
+                      <IconPullRequest size={12} />#{thread.pr.number}
+                      <span className={`dot ${c.dot}`} />
+                      {c.label}
+                    </a>
+                  );
+                })()}
               <button className="chip" title="Copy worktree path" onClick={() => copyChip("path", thread.worktreePath)}>
                 {copied === "path" ? "Copied" : "Copy path"}
               </button>
