@@ -447,7 +447,15 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
             )}
           </div>
         ) : (
-          <DiffView id={id} version={diffVersion} />
+          <DiffView
+            id={id}
+            version={diffVersion}
+            running={thread.running}
+            onSent={() => {
+              pinned.current = true;
+              setTab("activity");
+            }}
+          />
         )}
       </div>
 

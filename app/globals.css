@@ -287,8 +287,44 @@ pre { margin: 0; font: 12px/1.55 var(--mono); background: var(--code-bg); border
 .diff { max-width: 1100px; margin: 0 auto; padding: 18px 20px 40px; display: flex; flex-direction: column; gap: 12px; }
 .diff-file { background: var(--card); border-radius: 12px; box-shadow: var(--shadow-card); overflow: hidden; }
 .diff-file > summary { list-style: none; padding: 9px 12px; display: flex; gap: 10px; align-items: center; font: 12px var(--mono); border-bottom: 0.5px solid var(--separator); cursor: default; }
-.diff-lines { font: 12px/1.6 var(--mono); overflow-x: auto; }
-.diff-lines div { white-space: pre; padding: 0 14px; min-width: max-content; }
+.diff-file:not([open]) > summary { border-bottom: 0; }
+.diff-file > summary::-webkit-details-marker { display: none; }
+.diff-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-file .badge { font-family: var(--font); }
+.badge.accent { background: var(--accent-soft); color: var(--accent); }
+.diff-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.diff-bar .actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.diff-summary { font-size: 12.5px; }
+.diff-tip { margin: -4px 0 0; font-size: 12px; color: var(--text-3); }
+.diff-lines { font: 12px/1.6 var(--mono); overflow-x: auto; padding-bottom: 2px; }
+.dl { display: flex; white-space: pre; min-width: max-content; }
+.dl-num { flex: none; width: 4.5ch; padding-right: 1ch; text-align: right; color: var(--text-3); user-select: none; -webkit-user-select: none; }
+.dl-gutter { flex: none; width: 22px; display: grid; place-items: center; }
+.dl-code { padding-right: 14px; }
+.dl-plus { width: 16px; height: 16px; border-radius: 5px; border: 0; padding: 0; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); opacity: 0; cursor: default; transition: opacity 0.1s, transform 0.08s; }
+.dl:hover .dl-plus, .dl-plus:focus-visible { opacity: 1; }
+.dl-plus:hover { transform: scale(1.12); }
+.dl.has-note { box-shadow: inset 2px 0 var(--accent); }
+@media (hover: none) {
+  /* No hover on touch screens: show a quiet + on every commentable line, and drop the keyboard hint. */
+  .dl-plus { opacity: 1; width: 14px; height: 14px; border-radius: 50%; background: var(--fill); color: var(--text-2); }
+  .note-box .hint { display: none; }
+}
+.note-box, .note-card {
+  position: sticky; left: 10px; max-width: 680px; margin: 6px 10px 8px; padding: 10px; border-radius: 10px;
+  font: 13px/1.45 var(--font); white-space: normal; background: var(--card); box-shadow: 0 0 0 0.5px var(--separator), 0 2px 8px -2px rgba(0, 0, 0, 0.08);
+}
+.note-box { display: flex; flex-direction: column; gap: 8px; }
+.note-box textarea { min-height: 64px; font: 13px/1.45 var(--font); }
+.note-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-where { font: 11.5px var(--mono); color: var(--text-2); margin-bottom: 4px; overflow-wrap: anywhere; }
+.note-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.note-card .note-actions { margin-top: 6px; }
+.note-actions .spacer { flex: 1; }
+.note-actions .hint { color: var(--text-3); }
+.orphans { padding: 4px 0 2px; }
+.orphans-head { padding: 6px 12px 0; font-size: 12px; color: var(--text-2); }
+.orphans .note-card { position: static; box-shadow: none; background: var(--fill-2); }
 .l-add { background: var(--add-bg); }
 .l-del { background: var(--del-bg); }
 .l-hunk { color: var(--text-3); background: var(--fill-2); }
@@ -355,6 +391,9 @@ textarea.prompt { font: 12px/1.55 var(--mono); min-height: 240px; }
   .toolbar { padding: 12px 14px 10px; }
   .chip { max-width: 160px; }
   .board { padding: 14px 12px 32px; }
+  .diff { padding: 14px 10px 32px; }
+  .dl-num { width: 3.5ch; }
+  .note-box, .note-card { left: 6px; margin: 6px 6px 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
