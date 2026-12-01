@@ -6,7 +6,7 @@ import type { AgentId, AgentInfo, NewEvent, PermissionMode } from "./types";
 const run = promisify(execFile);
 
 /** Bare names are looked up on PATH; relative paths are resolved from where the server started, not the worktree. */
-function binPath(envVar: string | undefined, fallback: string) {
+export function binPath(envVar: string | undefined, fallback: string) {
   if (!envVar) return fallback;
   return envVar.includes("/") ? path.resolve(envVar) : envVar;
 }

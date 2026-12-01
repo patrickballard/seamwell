@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { ADAPTERS, detectAgents, isAgentId } from "@/lib/agents";
 import { CONNECTORS, configFor } from "@/lib/board/service";
 import type { ServiceId } from "@/lib/board/types";
-import { createWorktree, repoRoot } from "@/lib/git";
+import { createWorktree, currentBranch, repoRoot } from "@/lib/git";
 import { body, error, guard, json } from "@/lib/http";
 import { runTurn, view } from "@/lib/runtime";
 import { listThreads, putThread, WORKTREES_DIR } from "@/lib/store";
@@ -78,6 +78,7 @@ export async function POST(req: Request) {
   const branch = `pb/${slugify(typeof b.title === "string" && b.title.trim() ? b.title : prompt)}-${id}`;
   const worktreePath = path.join(WORKTREES_DIR, id);
 
+  const baseBranch = await currentBranch(root);
   let baseRef: string;
   try {
     baseRef = await createWorktree(root, worktreePath, branch);
@@ -95,6 +96,7 @@ export async function POST(req: Request) {
     worktreePath,
     branch,
     baseRef,
+    baseBranch,
     createdAt: now,
     updatedAt: now,
     status: "idle",

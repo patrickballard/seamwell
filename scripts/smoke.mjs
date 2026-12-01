@@ -2,6 +2,7 @@
 // End-to-end smoke test against a running server started with `npm run dev:fake`.
 // Uses real HTTP, real git worktrees and the fake agent, so it costs nothing.
 // The board section also makes three unauthenticated calls to GitHub's public API.
+// Pull requests go to local bare repos (via scripts/fake-gh.js): nothing is pushed anywhere real.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -131,6 +132,57 @@ const main = async () => {
   ok(r.git("log", "-1", "--format=%s", branch).startsWith("Patchbay: "), "the work is on the thread's branch");
   ok(!fs.existsSync(ask.worktreePath), "the worktree is removed");
   ok(!(await api("/api/threads")).body.some((t) => t.id === ask.id), "archived threads leave the list");
+
+  // Pull requests. origin looks like GitHub on a host that can't resolve, and git rewrites it to a
+  // local bare repo, so pushes stay on this machine. The fake gh opens PRs and reports CI.
+  const sh = (dir, ...a) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" }).toString().trim();
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), "pb-smoke-origin-"));
+  sh(bare, "init", "-q", "--bare", "-b", "main");
+  const gr = repo("pr");
+  const ghUrl = "https://github.smoke.test/smoke/app.git";
+  gr.git("remote", "add", "origin", ghUrl);
+  gr.git("config", `url.${bare}.insteadOf`, ghUrl);
+  gr.git("push", "-q", "origin", "main");
+
+  ok((await post(`/api/threads/${t1}/pr`, {})).body.error?.includes("no origin remote"), "no origin remote is a readable error");
+  const pt = (await make({ repoPath: gr.dir, title: "Smoke: ci-fail PR" })).body;
+  await idle(pt.id);
+  ok((await post(`/api/threads/${pt.id}/pr/fix-ci`, {})).status === 409, "Fix CI needs a pull request first");
+  const dr = (await api(`/api/threads/${pt.id}/pr?draft=1`)).body.draft;
+  ok(dr?.via === "gh" && dr.base === "main" && dr.body === "Done." && dr.title === "Smoke: ci-fail PR", "drafts the PR from the thread", JSON.stringify(dr));
+  const opened = await post(`/api/threads/${pt.id}/pr`, { title: dr.title, body: dr.body });
+  ok(opened.status === 200 && opened.body.pr?.url === "https://github.smoke.test/smoke/app/pull/1", "pushes and opens the PR", JSON.stringify(opened.body).slice(0, 300));
+  ok(sh(bare, "log", "-1", "--format=%s", pt.branch) === "Smoke: ci-fail PR", "the agent's work reached origin");
+  const fakeState = () => JSON.parse(fs.readFileSync(path.join(gr.dir, ".git", "fake-gh.json"), "utf8"));
+  const made = fakeState().prs[0];
+  ok(made.head === pt.branch && made.base === "main" && made.body === "Done.", "gh got the branch, base and body", JSON.stringify(made));
+  ok(gr.git("status", "--short").trim() === "", "your own checkout is still untouched");
+
+  const st = (await api(`/api/threads/${pt.id}/pr`)).body;
+  ok(st.pr?.ci?.state === "failing" && st.unpushed === false, "polls CI: one check failing, nothing unpushed", JSON.stringify(st));
+  ok((await thread(pt.id)).thread.pr.ci.checks.find((c) => c.state === "fail")?.name === "CI / test", "CI status is stored on the thread");
+
+  const fx = await post(`/api/threads/${pt.id}/pr/fix-ci`, {});
+  ok(fx.status === 200 && fx.body.checks?.join() === "CI / test", "Fix CI starts a turn", JSON.stringify(fx.body));
+  d = await idle(pt.id);
+  const fixPrompt = d.events.filter((e) => e.kind === "user").at(-1).text;
+  ok(fixPrompt.includes("- CI / test (https://github.smoke.test/smoke/app/actions/runs/900/job/2)") && fixPrompt.includes("AssertionError: expected 2 to equal 3"), "Fix CI sends the failing checks and the log tail", fixPrompt.slice(0, 300));
+  ok(d.events.at(-2).text === "Done (resumed).", "Fix CI resumes the agent's session");
+  ok((await api(`/api/threads/${pt.id}/pr`)).body.unpushed === true, "the fix shows up as unpushed work");
+  const pushed = await post(`/api/threads/${pt.id}/pr`, {});
+  ok(pushed.status === 200 && pushed.body.pr?.number === 1 && fakeState().prs.length === 1, "pushing again updates the same PR");
+  ok(sh(bare, "show", `${pt.branch}:fake.txt`).includes("CI is failing"), "the fix reached origin");
+
+  const plainBare = fs.mkdtempSync(path.join(os.tmpdir(), "pb-smoke-plain-origin-"));
+  sh(plainBare, "init", "-q", "--bare", "-b", "main");
+  const pr2 = repo("plain-remote");
+  pr2.git("remote", "add", "origin", plainBare);
+  pr2.git("push", "-q", "origin", "main");
+  const plainT = (await make({ repoPath: pr2.dir, title: "Smoke: plain remote" })).body;
+  await idle(plainT.id);
+  const plainRes = await post(`/api/threads/${plainT.id}/pr`, { title: "Plain", body: "" });
+  ok(plainRes.status === 200 && !plainRes.body.pr && /isn't a GitHub repository/.test(plainRes.body.manual?.reason) && !plainRes.body.manual.compareUrl, "a non-GitHub origin is pushed, with a clear message", JSON.stringify(plainRes.body));
+  ok(sh(plainBare, "log", "-1", "--format=%s", plainT.branch) === "Plain", "the branch reached the plain remote");
 
   // Security
   const evil = await api("/api/threads", { method: "POST", body: "{}", headers: { Origin: "https://evil.example" } });

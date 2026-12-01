@@ -93,6 +93,14 @@ export const IconBranch = (p: P) => (
     <path d="M6 6.8v6.4M14 8.8c0 3-3 3.5-6.5 5" />
   </Svg>
 );
+export const IconPullRequest = (p: P) => (
+  <Svg {...p}>
+    <circle cx="6" cy="5" r="1.8" />
+    <circle cx="6" cy="15" r="1.8" />
+    <circle cx="14" cy="15" r="1.8" />
+    <path d="M6 6.8v6.4M14 13.2V8.5a2 2 0 0 0-2-2H9.5M11 4.8L9.3 6.5 11 8.2" />
+  </Svg>
+);
 export const IconWrench = (p: P) => (
   <Svg {...p}>
     <path d="M12.5 3.5a3.5 3.5 0 0 0-3.3 4.7L3.8 13.6a1.4 1.4 0 0 0 2 2l5.4-5.4a3.5 3.5 0 0 0 4.6-4.4l-2 2-1.8-.5-.5-1.8z" />
