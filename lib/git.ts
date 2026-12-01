@@ -69,3 +69,52 @@ export async function worktreeDiff(worktree: string, base: string): Promise<{ pa
     });
   return { patch, files };
 }
+
+async function exists(repo: string, ref: string) {
+  try {
+    await git(repo, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The commit a branch points at, or null if it doesn't exist. */
+export async function branchTip(repo: string, branch: string): Promise<string | null> {
+  try {
+    return (await git(repo, ["rev-parse", "--verify", "-q", `refs/heads/${branch}^{commit}`])).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where a thread's branch was merged: the remote's default branch, or a local main or master.
+ * `null` while the branch has no commits of its own, isn't merged, or still points at `ignoreTip`
+ * (the tip that was already counted). A squash merge isn't detected; archiving the thread starts
+ * the same check.
+ */
+export async function mergedInto(repo: string, branch: string, base: string, ignoreTip?: string): Promise<{ into: string; tip: string } | null> {
+  const tip = await branchTip(repo, branch);
+  if (!tip || tip === base || tip === ignoreTip) return null;
+  const targets: string[] = [];
+  try {
+    targets.push((await git(repo, ["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])).trim());
+  } catch {}
+  targets.push("refs/heads/main", "refs/heads/master");
+  for (const ref of targets) {
+    if (!ref || ref === `refs/heads/${branch}` || !(await exists(repo, ref))) continue;
+    try {
+      await git(repo, ["merge-base", "--is-ancestor", tip, ref]);
+      return { into: ref.replace(/^refs\/(heads|remotes)\//, ""), tip };
+    } catch {}
+  }
+  return null;
+}
+
+/** Checks an archived thread's branch out again in its old folder, so the agent can carry on. */
+export async function restoreWorktree(repo: string, worktreePath: string, branch: string) {
+  if (!(await exists(repo, `refs/heads/${branch}`))) throw new Error(`The branch ${branch} no longer exists, so this thread can't be continued.`);
+  await git(repo, ["worktree", "prune"]);
+  await git(repo, ["worktree", "add", worktreePath, branch]);
+}

@@ -149,6 +149,11 @@ a:hover { text-decoration: underline; }
 .status.waiting { color: var(--orange); }
 .badge { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 11px; font-weight: 600; background: var(--fill); color: var(--text-2); }
 .badge.orange { background: color-mix(in srgb, var(--orange) 16%, transparent); color: var(--orange); }
+.badge.red { background: color-mix(in srgb, var(--red) 13%, transparent); color: var(--red); }
+.badge.green { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
+.badge.blue { background: color-mix(in srgb, var(--blue) 13%, transparent); color: var(--blue); }
+.badge svg { margin: 0 3px 0 -2px; }
+a.badge:hover { text-decoration: none; filter: brightness(0.92); }
 .badge.count { background: var(--orange); color: #fff; height: 16px; padding: 0 5px; font-size: 10.5px; margin-left: auto; }
 
 /* ---------- Controls ---------- */
@@ -247,6 +252,14 @@ a.row-title:hover { text-decoration: none; color: var(--accent); }
 .bubble { align-self: flex-end; max-width: 78%; background: var(--accent); color: #fff; padding: 8px 13px; border-radius: 18px 18px 6px 18px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .bubble.long { max-height: 220px; overflow: auto; }
 .msg { font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.verify { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; background: var(--fill-2); }
+.verify.fixed { background: color-mix(in srgb, var(--green) 10%, transparent); }
+.verify.still { background: color-mix(in srgb, var(--red) 9%, transparent); }
+.verify.watching { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.verify .glyph { flex: none; }
+.verify b { font-weight: 600; }
+.verify .btn { margin-left: auto; }
+.row-foot .impact { font-variant-numeric: tabular-nums; }
 .note { font-size: 12px; color: var(--text-3); display: flex; align-items: center; gap: 6px; white-space: pre-line; overflow-wrap: anywhere; }
 .error-note { border-radius: 12px; padding: 10px 12px; background: color-mix(in srgb, var(--red) 9%, transparent); color: var(--red); white-space: pre-wrap; font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
 .divider { display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; margin: 4px 0; }

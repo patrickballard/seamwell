@@ -2,19 +2,37 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { ADAPTERS, detectAgents, isAgentId } from "@/lib/agents";
-import { CONNECTORS, configFor } from "@/lib/board/service";
+import { board, CONNECTORS, configFor } from "@/lib/board/service";
 import type { ServiceId } from "@/lib/board/types";
 import { createWorktree, currentBranch, repoRoot } from "@/lib/git";
 import { body, error, guard, json } from "@/lib/http";
 import { startThread, view } from "@/lib/runtime";
-import { listThreads, putThread, WORKTREES_DIR } from "@/lib/store";
-import type { AgentId, PermissionMode, Thread } from "@/lib/types";
+import { listThreads, listWatched, putThread, WORKTREES_DIR } from "@/lib/store";
+import type { AgentId, PermissionMode, Thread, ThreadSource } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** Open threads, then archived ones whose fix is still being checked (or was confirmed this week). */
 export async function GET(req: Request) {
-  return guard(req) ?? json(listThreads().map(view));
+  return guard(req) ?? json([...listThreads(), ...listWatched()].map(view));
+}
+
+/** Records what the item was, so the fix can be checked later even after the item leaves the inbox. */
+async function describeSource(service: ServiceId, itemId: string, title: string): Promise<ThreadSource> {
+  const src: ThreadSource = { service, itemId, title };
+  try {
+    const { snapshots } = await board();
+    const snap = snapshots.find((s) => s.service === service);
+    const item = snap?.items.find((i) => i.id === itemId);
+    if (item) {
+      src.kind = item.kind;
+      src.signal = item.signal;
+      const r = item.signal ? snap?.readings?.[item.signal] : undefined;
+      if (r?.type === "daily") src.baseline = r.baseline;
+    }
+  } catch {}
+  return src;
 }
 
 function slugify(text: string) {
@@ -53,7 +71,7 @@ export async function POST(req: Request) {
   const mcp = Array.isArray(b.mcp) ? b.mcp.filter((id) => known.has(id) && configFor(id)) : [];
   const source =
     b.source && known.has(b.source.service) && typeof b.source.itemId === "string"
-      ? { service: b.source.service, itemId: b.source.itemId, title: String(b.source.title ?? "").slice(0, 200) }
+      ? await describeSource(b.source.service, b.source.itemId, String(b.source.title ?? "").slice(0, 200))
       : undefined;
 
   if (!prompt) return error(400, "Write a task for the agent.");

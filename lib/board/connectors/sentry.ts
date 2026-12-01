@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { Connector, FetchResult } from "../types";
+import { sentryImpact } from "../impact";
+import type { Connector, FetchResult, ItemKind, Reading } from "../types";
 import { DAY, HOUR, baseUrl, fmtCompact, fmtInt, seg } from "../util";
 
 export const sentry: Connector = {
@@ -53,7 +54,12 @@ export const sentry: Connector = {
       .sort((a, b) => Date.parse(b.lastSeen) - Date.parse(a.lastSeen))
       .slice(0, 15);
 
+    // When each unresolved issue last had an event. An issue that drops out of this list was resolved.
+    const readings: Record<string, Reading> = {};
+    for (const i of issues) readings[`sentry:${i.id}`] = { type: "issue", lastSeen: Date.parse(i.lastSeen) };
+
     return {
+      readings,
       href: `${host}/organizations/${seg(cfg.org)}/issues/`,
       metrics: [
         {
@@ -80,6 +86,14 @@ export const sentry: Connector = {
       ],
       items: attention.map((i) => {
         const kind = isRegressed(i) ? "Regressed" : isEscalating(i) ? "Escalating" : isNew(i) ? "New" : "Fatal";
+        // A new fatal is its own kind: it's drafted like a regression.
+        const itemKind: ItemKind = isRegressed(i)
+          ? "sentry.regressed"
+          : i.level === "fatal"
+            ? "sentry.fatal"
+            : isEscalating(i)
+              ? "sentry.escalating"
+              : "sentry.new";
         return {
           id: `se-${i.id}`,
           tone: isRegressed(i) || isEscalating(i) || i.level === "fatal" ? "bad" : "warn",
@@ -87,6 +101,9 @@ export const sentry: Connector = {
           detail: `${i.shortId}${i.culprit ? ` · ${i.culprit}` : ""} · ${fmtInt(Number(i.count) || 0)} events · ${fmtInt(i.userCount ?? 0)} users`,
           at: Date.parse(i.lastSeen),
           href: i.permalink,
+          kind: itemKind,
+          signal: `sentry:${i.id}`,
+          impact: sentryImpact(Number(i.userCount) || 0, Number(i.count) || 0),
         };
       }),
     };

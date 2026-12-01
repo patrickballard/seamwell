@@ -49,6 +49,18 @@ export function listThreads(): Thread[] {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+/** Every thread, archived ones included. */
+export function allThreads(): Thread[] {
+  return [...state().threads.values()];
+}
+
+/** Archived threads whose fix is still being checked, or was confirmed in the last week. */
+export function listWatched(now = Date.now()): Thread[] {
+  return [...state().threads.values()]
+    .filter((t) => t.archived && t.verify && (t.verify.state !== "fixed" || now - t.verify.changedAt < 7 * 86_400_000))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
 export function getThread(id: string): Thread | undefined {
   return state().threads.get(id);
 }

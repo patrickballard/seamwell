@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { BoardData, InboxItem, ServiceId, ServiceSnapshot } from "@/lib/board/types";
+import type { BoardData, InboxItem, ServiceId, ServiceSnapshot, WatchRow } from "@/lib/board/types";
 import type { AgentInfo, ThreadView } from "@/lib/types";
 import Connections from "./Connections";
 import FixDialog from "./FixDialog";
-import { IconBoard, IconExternal, IconPlug, IconRefresh, IconWrench, ToneGlyph } from "./Icons";
+import { IconBoard, IconCheck, IconExternal, IconPlug, IconRefresh, IconWrench, ToneGlyph } from "./Icons";
 import { SERVICE_NAME, ServiceChip } from "./ServiceChip";
 import Spark from "./Spark";
+import { FIX_LABEL } from "./VerifyBanner";
 
 function ago(t: number) {
   const s = Math.max(0, Math.round((Date.now() - t) / 1000));
@@ -17,7 +18,47 @@ function ago(t: number) {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-function Inbox({ items, onFix }: { items: InboxItem[]; onFix: (i: InboxItem) => void }) {
+function FixBadge({ fix }: { fix: NonNullable<InboxItem["fix"]> }) {
+  const f = FIX_LABEL[fix.state];
+  return (
+    <a className={`badge ${f.badge}`} href={`#${fix.threadId}`} title={fix.reason ?? fix.title}>
+      {fix.state === "fixed" && <IconCheck size={11} />}
+      {f.label}
+    </a>
+  );
+}
+
+function Fixes({ rows }: { rows: WatchRow[] }) {
+  if (!rows.length) return null;
+  return (
+    <div role="region" aria-labelledby="fixes-h" style={{ marginTop: 18 }}>
+      <div className="section-head">
+        <h3 id="fixes-h">Fixes being checked</h3>
+        <span className="muted" style={{ fontSize: 12 }}>
+          Re-checked on every refresh
+        </span>
+      </div>
+      <ul className="group" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+        {rows.map((r) => (
+          <li key={r.threadId} className="row">
+            <ToneGlyph tone={FIX_LABEL[r.state].tone} />
+            <a className="row-title" href={`#${r.threadId}`}>
+              {r.title}
+            </a>
+            <span className="row-when">{ago(r.changedAt)}</span>
+            <div className="row-detail">{r.reason}</div>
+            <div className="row-foot">
+              <ServiceChip id={r.service} />
+              <span className={`badge ${FIX_LABEL[r.state].badge}`}>{FIX_LABEL[r.state].label}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Inbox({ items, watching, onFix }: { items: InboxItem[]; watching: WatchRow[]; onFix: (i: InboxItem) => void }) {
   const urgent = items.filter((i) => i.tone === "bad" || i.tone === "warn").length;
   return (
     <section className="inbox" aria-labelledby="inbox-h">
@@ -47,9 +88,21 @@ function Inbox({ items, onFix }: { items: InboxItem[]; onFix: (i: InboxItem) => 
                   {SERVICE_NAME[i.service]}
                   {i.refs?.sha && <span className="mono"> · {i.refs.sha.slice(0, 7)}</span>}
                 </span>
-                {(i.tone === "bad" || i.tone === "warn") && (
+                {i.impact?.reason && (i.tone === "bad" || i.tone === "warn") && (
+                  <span className={`badge impact ${i.tone === "bad" ? "red" : "orange"}`} title="Why it ranks here">
+                    {i.impact.reason}
+                  </span>
+                )}
+                {i.fix && <FixBadge fix={i.fix} />}
+                {!i.fix && i.draft === "ready" && (
+                  <span className="badge green" title="The evidence is gathered. Nothing runs until you press Start.">
+                    <IconCheck size={11} /> Ready to fix
+                  </span>
+                )}
+                {!i.fix && i.draft === "drafting" && <span className="muted" style={{ fontSize: 11.5 }}>Drafting…</span>}
+                {(i.tone === "bad" || i.tone === "warn") && (!i.fix || i.fix.state === "still") && (
                   <button className="btn tinted sm" style={{ marginLeft: "auto" }} onClick={() => onFix(i)}>
-                    <IconWrench size={13} /> Fix…
+                    <IconWrench size={13} /> {i.fix ? "Continue fix…" : "Fix…"}
                   </button>
                 )}
               </div>
@@ -57,6 +110,7 @@ function Inbox({ items, onFix }: { items: InboxItem[]; onFix: (i: InboxItem) => 
           ))}
         </ul>
       )}
+      <Fixes rows={watching} />
     </section>
   );
 }
@@ -129,6 +183,14 @@ export default function Board({ agents, onThreadCreated }: { agents: AgentInfo[]
     }
   }, []);
 
+  // A draft takes a second or two: check back soon instead of waiting a minute.
+  const drafting = !!data?.inbox.some((i) => i.draft === "drafting");
+  useEffect(() => {
+    if (!drafting) return;
+    const t = setTimeout(() => load(), 2000);
+    return () => clearTimeout(t);
+  }, [drafting, data, load]);
+
   useEffect(() => {
     load();
     const t = setInterval(() => {
@@ -184,7 +246,7 @@ export default function Board({ agents, onThreadCreated }: { agents: AgentInfo[]
           </div>
         ) : (
           <div className="board">
-            <Inbox items={data.inbox} onFix={setFixing} />
+            <Inbox items={data.inbox} watching={data.watching ?? []} onFix={setFixing} />
             <div className="services">
               {data.snapshots.map((s) => (
                 <ServiceBlock key={s.service} s={s} onFix={() => setConn({ open: true, id: s.service })} />

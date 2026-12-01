@@ -8,6 +8,7 @@ import { IconBranch, IconChevron, IconDoc, ToneGlyph } from "./Icons";
 import { AgentChoices, PermissionChoices, PrepareOption, requestNotifications, useLastRepo, usePrepare } from "./NewThread";
 import { ServiceChip } from "./ServiceChip";
 import Sheet from "./Sheet";
+import { reopenPrompt } from "@/lib/triage/prompt";
 
 export default function FixDialog({
   item,
@@ -20,7 +21,9 @@ export default function FixDialog({
   onClose: () => void;
   onCreated: (t: ThreadView) => void;
 }) {
-  const [pack, setPack] = useState<ContextPack | null>(null);
+  // The fix didn't hold: carry on in the same thread instead of starting over.
+  const cont = item.fix?.state === "still" ? item.fix : undefined;
+  const [pack, setPack] = useState<(ContextPack & { drafted?: boolean }) | null>(null);
   const [loadErr, setLoadErr] = useState("");
   const [prompt, setPrompt] = useState("");
   const [mcp, setMcp] = useState<Set<ServiceId>>(new Set());
@@ -44,11 +47,11 @@ export default function FixDialog({
       })
       .then((p) => {
         setPack(p);
-        setPrompt(p.prompt);
+        setPrompt(cont ? reopenPrompt(cont.reason, p.prompt) : p.prompt);
         setMcp(new Set(p.mcp.filter((o) => o.available && (o.id === item.service || o.id === "github")).map((o) => o.id)));
       })
       .catch((e) => setLoadErr(e.message));
-  }, [item]);
+  }, [item]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function start(e: React.FormEvent) {
     e.preventDefault();
@@ -57,6 +60,17 @@ export default function FixDialog({
     setErr("");
     if (permission === "ask") requestNotifications();
     try {
+      if (cont) {
+        const res = await fetch(`/api/threads/${cont.threadId}/reopen`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Couldn't continue the thread.");
+        onCreated(data);
+        return;
+      }
       const res = await fetch("/api/threads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -85,7 +99,7 @@ export default function FixDialog({
 
   return (
     <Sheet
-      title="Fix with an agent"
+      title={cont ? "Continue the fix" : "Fix with an agent"}
       subtitle={
         <>
           <ToneGlyph tone={item.tone} />
@@ -102,7 +116,7 @@ export default function FixDialog({
             Cancel
           </button>
           <button type="submit" className="btn primary" disabled={!pack || busy || !agents.some((a) => a.installed)}>
-            {busy ? "Creating worktree…" : "Start fix"}
+            {busy ? (cont ? "Reopening…" : "Creating worktree…") : cont ? "Continue thread" : "Start fix"}
           </button>
         </>
       }
@@ -112,6 +126,15 @@ export default function FixDialog({
 
       {pack && (
         <>
+          {cont && (
+            <p className="notice">
+              This came back after <a href={`#${cont.threadId}`}>{cont.title}</a>. Continuing sends the agent the new evidence in the same
+              thread, on the same branch, with the same settings.
+            </p>
+          )}
+          {!cont && pack.drafted && (
+            <p className="notice">Drafted in the background when this appeared. Nothing has run yet: review it and press Start.</p>
+          )}
           <div className="cols">
             <div className="field">
               <span className="field-label">What the agent will know</span>
@@ -146,46 +169,52 @@ export default function FixDialog({
               {pack.sections.some((s) => s.error) && <span className="form-error" style={{ fontSize: 12 }}>Some details couldn&apos;t be fetched. The task says which.</span>}
             </div>
 
-            <fieldset className="field">
-              <legend className="field-label">Read access for the agent</legend>
-              <div>
-                {pack.mcp.map((o) => (
-                  <label key={o.id} className="check-row">
-                    <input
-                      type="checkbox"
-                      id={`mcp-${o.id}`}
-                      disabled={!o.available || agent !== "claude"}
-                      checked={mcp.has(o.id) && agent === "claude"}
-                      onChange={(e) =>
-                        setMcp((s) => {
-                          const n = new Set(s);
-                          if (e.target.checked) n.add(o.id);
-                          else n.delete(o.id);
-                          return n;
-                        })
-                      }
-                    />
-                    <span>
-                      {o.label}
-                      <small>{agent !== "claude" ? "Claude Code threads only" : o.note}</small>
-                    </span>
-                  </label>
-                ))}
+            {!cont && (
+              <fieldset className="field">
+                <legend className="field-label">Read access for the agent</legend>
+                <div>
+                  {pack.mcp.map((o) => (
+                    <label key={o.id} className="check-row">
+                      <input
+                        type="checkbox"
+                        id={`mcp-${o.id}`}
+                        disabled={!o.available || agent !== "claude"}
+                        checked={mcp.has(o.id) && agent === "claude"}
+                        onChange={(e) =>
+                          setMcp((s) => {
+                            const n = new Set(s);
+                            if (e.target.checked) n.add(o.id);
+                            else n.delete(o.id);
+                            return n;
+                          })
+                        }
+                      />
+                      <span>
+                        {o.label}
+                        <small>{agent !== "claude" ? "Claude Code threads only" : o.note}</small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+          </div>
+
+          {!cont && (
+            <>
+              <div className="field">
+                <label htmlFor="fix-repo">Repository</label>
+                <input id="fix-repo" type="text" className="mono" placeholder="/Users/you/code/my-app" value={repoPath} onChange={(e) => setRepoPath(e.target.value)} required />
               </div>
-            </fieldset>
-          </div>
 
-          <div className="field">
-            <label htmlFor="fix-repo">Repository</label>
-            <input id="fix-repo" type="text" className="mono" placeholder="/Users/you/code/my-app" value={repoPath} onChange={(e) => setRepoPath(e.target.value)} required />
-          </div>
-
-          <AgentChoices agents={agents} value={agent} onChange={setAgent} name="fix-agent" />
-          <fieldset className="field">
-            <legend className="field-label">Permissions</legend>
-            <PermissionChoices value={permission} agent={agent} onChange={setPermission} />
-          </fieldset>
-          <PrepareOption id="fix-prepare" value={prepare} onChange={setPrepare} />
+              <AgentChoices agents={agents} value={agent} onChange={setAgent} name="fix-agent" />
+              <fieldset className="field">
+                <legend className="field-label">Permissions</legend>
+                <PermissionChoices value={permission} agent={agent} onChange={setPermission} />
+              </fieldset>
+              <PrepareOption id="fix-prepare" value={prepare} onChange={setPrepare} />
+            </>
+          )}
 
           <details className="think">
             <summary>

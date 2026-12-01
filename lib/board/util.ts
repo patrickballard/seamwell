@@ -2,6 +2,7 @@ import type { Http } from "./types";
 
 export const DAY = 86_400_000;
 export const HOUR = 3_600_000;
+export const MINUTE = 60_000;
 
 export class HttpError extends Error {
   constructor(
@@ -76,12 +77,18 @@ export function fmtCompact(n: number) {
 /** Stripe amounts are in the currency's minor unit; zero-decimal currencies (JPY, KRW…) aren't. */
 const ZERO_DECIMAL = new Set(["bif", "clp", "djf", "gnf", "jpy", "kmf", "krw", "mga", "pyg", "rwf", "ugx", "vnd", "vuv", "xaf", "xof", "xpf"]);
 
-export function fmtMoney(minor: number, currency: string) {
-  const major = ZERO_DECIMAL.has(currency.toLowerCase()) ? minor : minor / 100;
+export function toMajor(minor: number, currency: string) {
+  return ZERO_DECIMAL.has(currency.toLowerCase()) ? minor : minor / 100;
+}
+
+/** `whole` drops the cents, for short labels like "$348 at risk". */
+export function fmtMoney(minor: number, currency: string, whole = false) {
+  const major = toMajor(minor, currency);
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: currency.toUpperCase(),
-    maximumFractionDigits: major >= 1000 ? 0 : 2,
+    minimumFractionDigits: whole ? 0 : undefined,
+    maximumFractionDigits: whole || major >= 1000 ? 0 : 2,
   }).format(major);
 }
 

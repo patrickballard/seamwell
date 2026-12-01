@@ -14,6 +14,30 @@ export interface Metric {
   href?: string;
 }
 
+/** What sort of problem an inbox item is. Drives drafting and fix verification. */
+export type ItemKind =
+  | "github.ci-failed"
+  | "github.stale-prs"
+  | "vercel.prod-failed"
+  | "vercel.preview-failed"
+  | "vercel.live"
+  | "sentry.regressed"
+  | "sentry.escalating"
+  | "sentry.new"
+  | "sentry.fatal"
+  | "stripe.failed-payments"
+  | "posthog.key-drop"
+  | "posthog.views-drop";
+
+/** How much an item matters, on one scale across services (see lib/board/impact.ts). */
+export interface Impact {
+  score: number;
+  /** Shown on the row, e.g. "38 users" or "$348 at risk". */
+  reason: string;
+}
+
+export type FixState = "open" | "watching" | "fixed" | "still";
+
 /** Something that may need attention. Phase 3 turns these into agent threads. */
 export interface InboxItem {
   id: string;
@@ -25,7 +49,32 @@ export interface InboxItem {
   href?: string;
   /** Join keys for correlating across services later. */
   refs?: { sha?: string; branch?: string };
+  kind?: ItemKind;
+  /**
+   * The same underlying problem across refreshes, e.g. "sentry:9001" or "vercel:production",
+   * even when the item id changes. Fix threads are matched and verified by it.
+   */
+  signal?: string;
+  impact?: Impact;
+  /** Added by triage: a context pack is being built, or is ready, for this item. */
+  draft?: "drafting" | "ready" | "failed";
+  /** Added by triage: the latest fix thread for this signal and where it stands. */
+  fix?: { threadId: string; title: string; state: FixState; reason?: string };
 }
+
+/**
+ * Raw readings the fix verifier compares across refreshes, keyed by signal. Connectors report one
+ * for everything they can see, healthy or not, so a fix can be confirmed after its item is gone.
+ */
+export type Reading =
+  /** Sentry: when the issue last had an event. Absent from the map once it's resolved. */
+  | { type: "issue"; lastSeen: number }
+  /** CI runs or deploys, oldest first. */
+  | { type: "runs"; runs: { ok: boolean; at: number }[] }
+  /** Stripe: when each failure in the last 24 hours happened, and the usual failures per day. */
+  | { type: "failures"; times: number[]; usualPerDay: number }
+  /** PostHog: complete days, oldest first, the daily baseline before the latest day, and today so far. */
+  | { type: "daily"; days: { start: number; count: number }[]; baseline: number; today: number; dayFraction: number };
 
 export interface ServiceSnapshot {
   service: ServiceId;
@@ -38,6 +87,7 @@ export interface ServiceSnapshot {
   href?: string;
   metrics: Metric[];
   items: InboxItem[];
+  readings?: Record<string, Reading>;
 }
 
 export interface FieldSpec {
@@ -55,6 +105,7 @@ export interface FetchResult {
   href?: string;
   metrics: Metric[];
   items: Omit<InboxItem, "service">[];
+  readings?: Record<string, Reading>;
 }
 
 export type Http = (
@@ -83,8 +134,20 @@ export interface ConnectionView {
   values: Record<string, string>;
 }
 
+/** A fix thread whose result Patchbay is checking. */
+export interface WatchRow {
+  threadId: string;
+  title: string;
+  service: ServiceId;
+  state: Exclude<FixState, "open">;
+  reason: string;
+  changedAt: number;
+}
+
 export interface BoardData {
   demo: boolean;
   snapshots: ServiceSnapshot[];
   inbox: InboxItem[];
+  /** Fix threads being verified, most recent change first. Added by triage. */
+  watching?: WatchRow[];
 }

@@ -1,4 +1,4 @@
-import type { ServiceId } from "./board/types";
+import type { ItemKind, ServiceId } from "./board/types";
 
 export type AgentId = "claude" | "codex";
 
@@ -31,7 +31,11 @@ export interface Thread {
   /** Services whose MCP servers are mounted for this thread. */
   mcp?: ServiceId[];
   /** The inbox item this thread was started from. */
-  source?: { service: ServiceId; itemId: string; title: string };
+  source?: ThreadSource;
+  /** Whether the fix worked, checked on each board refresh once the thread is archived or merged. */
+  verify?: Verification;
+  /** The branch tip already counted as merged (or current when the thread was continued), so it isn't counted again. */
+  watchedTip?: string;
   /** Approval keys you chose "always allow" for, e.g. "Bash:npm" or "mcp__sentry__get_issue". */
   allowedTools?: string[];
   /** Secret the agent presents to Patchbay's own MCP endpoint. Never sent to the browser. */
@@ -68,6 +72,30 @@ export interface PullRequest {
   base?: string;
   state: "open" | "merged" | "closed";
   ci?: CiStatus;
+}
+
+export interface ThreadSource {
+  service: ServiceId;
+  itemId: string;
+  title: string;
+  kind?: ItemKind;
+  /** See InboxItem.signal. Missing on threads started before Patchbay tracked signals. */
+  signal?: string;
+  /** PostHog: the daily count before the drop, so a recovery is judged against normal, not the dip. */
+  baseline?: number;
+}
+
+export interface Verification {
+  /** watching: not enough evidence yet. fixed: the signal cleared. still: it's happening after the fix. */
+  state: "watching" | "fixed" | "still";
+  /** When watching started: the thread was archived or its branch was merged. */
+  since: number;
+  /** "archived" or "merged". */
+  trigger: "archived" | "merged";
+  /** What the evidence says, in a sentence. Changes only when the evidence does. */
+  reason: string;
+  /** When the state last changed. */
+  changedAt: number;
 }
 
 export type ThreadEventKind =
