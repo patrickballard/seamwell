@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ConnectionView, ServiceId } from "@/lib/board/types";
+import { IconExternal } from "./Icons";
 import { ServiceChip } from "./ServiceChip";
+import Sheet from "./Sheet";
 
 export default function Connections({
   initial,
@@ -41,14 +43,6 @@ export default function Connections({
     setConfirmRemove(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, loaded]);
-
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   function replace(c: ConnectionView) {
     setList((l) => l.map((x) => (x.id === c.id ? c : x)));
@@ -90,95 +84,85 @@ export default function Connections({
   }
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog wide" role="dialog" aria-labelledby="conn-h">
-        <div className="head-row">
-          <h2 id="conn-h">Connections</h2>
-          <button className="btn small" onClick={onClose}>
-            Close
-          </button>
-        </div>
-        {demo && (
-          <p className="notice">
-            Demo mode: every service shows sample data. Run <span className="mono">npm run dev</span> to connect real accounts.
-          </p>
-        )}
-        <div className="conn">
-          <nav className="conn-list" aria-label="Services">
-            {list.map((c) => (
-              <button key={c.id} className={`item ${c.id === active ? "on" : ""}`} onClick={() => setActive(c.id)}>
-                <span className="m" style={{ color: "var(--fg)", fontSize: 14 }}>
-                  <ServiceChip id={c.id} />
-                  {c.label}
-                </span>
-                <span className="m">
-                  <span className={`dot ${c.configured || demo ? "idle" : ""}`} />
-                  {demo ? "Demo data" : c.configured ? "Connected" : "Not connected"}
-                </span>
-              </button>
-            ))}
-          </nav>
+    <Sheet title="Connections" subtitle="Read-only tokens for the board. They stay on this Mac." wide onClose={onClose}>
+      {demo && (
+        <p className="notice">
+          Demo mode shows sample data for every service. Run <span className="mono">npm run dev</span> to connect real accounts.
+        </p>
+      )}
+      <div className="conn">
+        <nav className="conn-list" aria-label="Services">
+          {list.map((c) => (
+            <button key={c.id} className={`side-item ${c.id === active ? "on" : ""}`} onClick={() => setActive(c.id)}>
+              <ServiceChip id={c.id} />
+              <span className="t">{c.label}</span>
+              <span className="s">
+                <span className={`dot ${c.configured || demo ? "ok" : ""}`} />
+                {demo ? "Demo data" : c.configured ? "Connected" : "Not connected"}
+              </span>
+            </button>
+          ))}
+        </nav>
 
-          {current && (
-            <form className="conn-form" onSubmit={save}>
-              <p className="muted" style={{ margin: 0 }}>
-                {current.setup}{" "}
-                <a href={current.docsUrl} target="_blank" rel="noreferrer">
-                  Create one ↗
-                </a>
-              </p>
-              {current.fields.map((f) => (
-                <div className="field" key={f.key}>
-                  <label htmlFor={`f-${current.id}-${f.key}`}>
-                    {f.label}
-                    {f.optional && <span className="muted" style={{ fontWeight: 400 }}> · optional</span>}
-                  </label>
-                  <input
-                    id={`f-${current.id}-${f.key}`}
-                    type={f.secret ? "password" : "text"}
-                    className="mono"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder={f.placeholder ?? f.default}
-                    value={values[f.key] ?? ""}
-                    disabled={demo}
-                    onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-                    onFocus={(e) => f.secret && e.target.value.startsWith("••••") && e.target.select()}
-                  />
-                  {f.help && <span className="muted" style={{ fontSize: 12 }}>{f.help}</span>}
-                </div>
-              ))}
-              <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-                Tokens are saved on this computer only, readable by your user account alone, and never sent back to the browser.
-              </p>
-              {msg && <p className={msg.tone === "bad" ? "form-error" : "form-ok"}>{msg.text}</p>}
-              <div className="actions" style={{ justifyContent: "space-between" }}>
-                <span>
-                  {current.configured &&
-                    !demo &&
-                    (confirmRemove ? (
-                      <span className="actions">
-                        <button type="button" className="btn small danger" onClick={remove}>
-                          Disconnect {current.label}
-                        </button>
-                        <button type="button" className="btn small" onClick={() => setConfirmRemove(false)}>
-                          Cancel
-                        </button>
-                      </span>
-                    ) : (
-                      <button type="button" className="btn small" onClick={() => setConfirmRemove(true)}>
-                        Disconnect…
-                      </button>
-                    ))}
-                </span>
-                <button type="submit" className="btn primary" disabled={busy || demo}>
-                  {busy ? "Testing…" : current.configured ? "Test and save" : "Connect"}
-                </button>
+        {current && (
+          <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
+            <p className="hint" style={{ margin: 0, fontSize: 12.5 }}>
+              {current.setup}{" "}
+              <a href={current.docsUrl} target="_blank" rel="noreferrer" style={{ whiteSpace: "nowrap" }}>
+                Create one <IconExternal size={11} />
+              </a>
+            </p>
+            {current.fields.map((f) => (
+              <div className="field" key={f.key}>
+                <label htmlFor={`f-${current.id}-${f.key}`}>
+                  {f.label}
+                  {f.optional && <span className="opt" style={{ fontWeight: 400, color: "var(--text-3)" }}> · optional</span>}
+                </label>
+                <input
+                  id={`f-${current.id}-${f.key}`}
+                  type={f.secret ? "password" : "text"}
+                  className="mono"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={f.placeholder ?? f.default}
+                  value={values[f.key] ?? ""}
+                  disabled={demo}
+                  onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  onFocus={(e) => f.secret && e.target.value.startsWith("••••") && e.target.select()}
+                />
+                {f.help && <span className="hint">{f.help}</span>}
               </div>
-            </form>
-          )}
-        </div>
+            ))}
+            <p className="hint" style={{ margin: 0 }}>
+              Patchbay tests the token against the live API before saving it. Saved tokens are readable only by your user account and
+              never sent back to the browser.
+            </p>
+            {msg && <p className={msg.tone === "bad" ? "form-error" : "form-ok"}>{msg.text}</p>}
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {current.configured &&
+                !demo &&
+                (confirmRemove ? (
+                  <>
+                    <button type="button" className="btn destructive" onClick={remove}>
+                      Disconnect {current.label}
+                    </button>
+                    <button type="button" className="btn plain" onClick={() => setConfirmRemove(false)}>
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="btn plain" style={{ color: "var(--red)" }} onClick={() => setConfirmRemove(true)}>
+                    Disconnect…
+                  </button>
+                ))}
+              <span style={{ flex: 1 }} />
+              <button type="submit" className="btn primary" disabled={busy || demo}>
+                {busy ? "Testing…" : current.configured ? "Test and save" : "Connect"}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
-    </div>
+    </Sheet>
   );
 }

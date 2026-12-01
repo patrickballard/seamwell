@@ -15,6 +15,15 @@ const g = globalThis as unknown as { __pbBus?: EventEmitter; __pbProcs?: Map<str
 export const bus = (g.__pbBus ??= new EventEmitter().setMaxListeners(0));
 const procs = (g.__pbProcs ??= new Map());
 
+// If the server exits for any reason, take running agents with it so none keep editing unattended.
+const gx = globalThis as unknown as { __pbExitHook?: boolean };
+if (!gx.__pbExitHook) {
+  gx.__pbExitHook = true;
+  process.on("exit", () => {
+    for (const p of procs.values()) p.kill("SIGTERM");
+  });
+}
+
 export function isRunning(id: string) {
   return procs.has(id);
 }
@@ -116,13 +125,17 @@ export function runTurn(thread: Thread, prompt: string, origin: string) {
     }),
   );
 
-  child.on("close", (code) =>
+  child.on("close", (code, signal) =>
     finish(() => {
       if (getThread(id)?.status === "stopped") {
         record(id, { kind: "status", text: "Stopped by you" });
         bus.emit(`thread:${id}`, view(getThread(id)!));
       } else if (code === 0) {
         update(id, { status: "idle" });
+      } else if (signal) {
+        // Killed from outside (server shutdown, sleep, Activity Monitor): not the agent's fault.
+        record(id, { kind: "status", text: `Interrupted (${signal}). Send a message to pick up where it left off.` });
+        update(id, { status: "stopped" });
       } else {
         record(id, {
           kind: "error",

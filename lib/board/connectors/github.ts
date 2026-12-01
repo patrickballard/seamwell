@@ -12,18 +12,25 @@ export const github: Connector = {
   docsUrl: "https://github.com/settings/personal-access-tokens/new",
   fields: [
     { key: "repo", label: "Repository", placeholder: "owner/name" },
-    { key: "token", label: "Access token", secret: true, placeholder: "github_pat_…" },
+    {
+      key: "token",
+      label: "Access token",
+      secret: true,
+      optional: true,
+      placeholder: "github_pat_…",
+      help: "Leave empty for a public repository. GitHub then allows 60 requests an hour, so the board refreshes less often.",
+    },
   ],
 
   async fetch(cfg, http, now): Promise<FetchResult> {
     const [owner, name] = cfg.repo.split("/");
     if (!owner || !name) throw new Error('Repository should look like "owner/name".');
     const base = `${API}/repos/${seg(owner)}/${seg(name)}`;
-    const headers = {
-      Authorization: `Bearer ${cfg.token}`,
+    const headers: Record<string, string> = {
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
     };
+    if (cfg.token) headers.Authorization = `Bearer ${cfg.token}`;
 
     const [repo, pulls, runsRes] = await Promise.all([
       http(base, { headers }),
@@ -31,6 +38,11 @@ export const github: Connector = {
       http(`${base}/actions/runs?per_page=100&created=>=${new Date(now - 7 * DAY).toISOString().slice(0, 10)}`, { headers }),
     ]);
     const runs: any[] = runsRes.workflow_runs ?? [];
+    // Busy repos have more runs than one page holds; the API still reports the true total.
+    const runTotal: number = typeof runsRes.total_count === "number" ? runsRes.total_count : runs.length;
+    const runsTruncated = runTotal > runs.length;
+    const prsTruncated = pulls.length >= 100;
+    const openBranches = new Set<string>(pulls.map((p: any) => p.head?.ref).filter(Boolean));
     const defaultBranch: string = repo.default_branch;
 
     // CI health: the latest completed run of each workflow on the default branch.
@@ -50,13 +62,18 @@ export const github: Connector = {
       const prev = latestPerBranch.get(key);
       if (!prev || Date.parse(r.created_at) > Date.parse(prev.created_at)) latestPerBranch.set(key, r);
     }
+    // Only branches someone is shipping from: the default branch, or one with an open pull request.
     const failing = [...latestPerBranch.values()]
       .filter((r) => r.conclusion === "failure" && now - Date.parse(r.created_at) < 3 * DAY)
-      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+      .filter((r) => r.head_branch === defaultBranch || openBranches.has(r.head_branch))
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+      .slice(0, 6);
 
     const drafts = pulls.filter((p: any) => p.draft).length;
     const awaiting = pulls.filter((p: any) => !p.draft && (p.requested_reviewers?.length ?? 0) > 0).length;
-    const stale = pulls.filter((p: any) => !p.draft && now - Date.parse(p.created_at) > 5 * DAY);
+    const stale = pulls
+      .filter((p: any) => !p.draft && now - Date.parse(p.created_at) > 5 * DAY)
+      .sort((a: any, b: any) => Date.parse(a.created_at) - Date.parse(b.created_at));
 
     const ciTone = latestOnDefault.size === 0 ? "neutral" : failingOnDefault.length ? "bad" : "ok";
     const ciValue =
@@ -68,7 +85,7 @@ export const github: Connector = {
         {
           id: "prs",
           label: "Open pull requests",
-          value: fmtInt(pulls.length),
+          value: `${fmtInt(pulls.length)}${prsTruncated ? "+" : ""}`,
           sub: `${fmtInt(awaiting)} awaiting review${drafts ? ` · ${plural(drafts, "draft")}` : ""}`,
           href: `${repo.html_url}/pulls`,
         },
@@ -83,9 +100,12 @@ export const github: Connector = {
         {
           id: "runs",
           label: "Workflow runs, 7 days",
-          value: fmtInt(runs.length),
-          sub: `${runs.filter((r) => r.conclusion === "failure").length} failed`,
-          series: dailyBuckets(runs.map((r) => Date.parse(r.created_at)), now, 7),
+          value: fmtInt(runTotal),
+          sub: runsTruncated
+            ? `${runs.filter((r) => r.conclusion === "failure").length} failed in the latest ${runs.length}`
+            : `${runs.filter((r) => r.conclusion === "failure").length} failed`,
+          // A partial page would draw a false trend, so only chart when we have every run.
+          series: runsTruncated ? undefined : dailyBuckets(runs.map((r) => Date.parse(r.created_at)), now, 7),
         },
       ],
       items: [
@@ -98,15 +118,34 @@ export const github: Connector = {
           href: r.html_url,
           refs: { sha: r.head_sha, branch: r.head_branch },
         })),
-        ...stale.map((p: any) => ({
-          id: `gh-pr-${p.number}`,
-          tone: "info" as const,
-          title: `PR #${p.number} open for ${Math.floor((now - Date.parse(p.created_at)) / DAY)} days`,
-          detail: `${p.title} · ${p.user?.login ?? "unknown"}`,
-          at: Date.parse(p.updated_at ?? p.created_at),
-          href: p.html_url,
-          refs: { sha: p.head?.sha, branch: p.head?.ref },
-        })),
+        // One item for all waiting pull requests, so a busy repo can't flood the inbox.
+        ...(stale.length === 1
+          ? [
+              {
+                id: `gh-pr-${stale[0].number}`,
+                tone: "info" as const,
+                title: `PR #${stale[0].number} open for ${Math.floor((now - Date.parse(stale[0].created_at)) / DAY)} days`,
+                detail: `${stale[0].title} · ${stale[0].user?.login ?? "unknown"}`,
+                at: Date.parse(stale[0].updated_at ?? stale[0].created_at),
+                href: stale[0].html_url,
+                refs: { sha: stale[0].head?.sha, branch: stale[0].head?.ref },
+              },
+            ]
+          : stale.length > 1
+            ? [
+                {
+                  id: "gh-prs-stale",
+                  tone: "info" as const,
+                  title: `${stale.length}${prsTruncated ? "+" : ""} pull requests open over 5 days`,
+                  detail: `Oldest: ${stale
+                    .slice(0, 3)
+                    .map((p: any) => `#${p.number} ${p.title}`)
+                    .join(" · ")}`,
+                  at: Math.max(...stale.map((p: any) => Date.parse(p.updated_at ?? p.created_at))),
+                  href: `${repo.html_url}/pulls?q=is%3Apr+is%3Aopen+sort%3Acreated-asc`,
+                },
+              ]
+            : []),
       ],
     };
   },

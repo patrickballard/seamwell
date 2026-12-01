@@ -48,7 +48,7 @@ Open **Board** in the sidebar, then **Connections**. Each service asks for a rea
 
 | Service | Token | Shows | Inbox |
 | --- | --- | --- | --- |
-| GitHub | Fine-grained PAT, read: Metadata, Pull requests, Actions | Open PRs, CI on the default branch, runs per day | Workflows whose latest run failed; PRs open over 5 days |
+| GitHub | Fine-grained PAT, read: Metadata, Pull requests, Actions. Optional for public repos | Open PRs, CI on the default branch, runs per day | Failing workflows on the default branch or a branch with an open PR; one summary item for PRs open over 5 days |
 | Vercel | Access token (+ team ID for team projects) | Production state, deploys per day, failed builds | Branches whose latest deploy failed; a fresh production deploy |
 | Sentry | Auth token: org:read, project:read, event:read | Unresolved, regressions, events per hour | Regressed, escalating, new and fatal issues |
 | Stripe | Restricted key, read: Charges, Subscriptions | MRR (before discounts), 7-day net revenue, failed payments | A day of failed payments, flagged red when it's 3× the usual rate |
@@ -70,7 +70,9 @@ Bad and warning items in the inbox have a **Fix with agent…** button. It build
 - **Detail by service:** the latest Sentry event's stack trace (also pulled in when a Sentry regression is related to some other alert), failed CI jobs and steps, the last 50 lines of a failed Vercel build, recent Stripe failure messages, and the suspect commit's diff from GitHub.
 - Anything that can't be fetched becomes a note in the pack rather than an error. The prompt ends with instructions: find the cause, make the smallest fix, add a test, run it, report, don't push or deploy.
 
-**Approval gate:** in Ask me mode, Claude Code sends every permission prompt to `mcp__patchbay__approve`. That's an MCP tool served by Patchbay itself at `/api/mcp`, authenticated with a per-thread token. The call blocks until you answer the card in the thread: **Approve**, **Always allow**, or **Deny** with a reason the agent sees. "Always allow" remembers a simple command by its program (`npm` covers `npm test` and `npm run lint`). A compound command (anything with `;`, `&&`, `|`, `$(…)`, redirects…) is only ever remembered as that exact text. Pending approvals are cancelled when the turn ends or you press Stop. The sidebar marks threads that need you.
+**Untrusted data:** everything copied from services, such as stack traces, commit messages and build logs, is wrapped in `<untrusted-data>` fences. The prompt tells the agent to treat it as evidence, never as instructions. Text that tries to close its own fence is stripped.
+
+**Approval gate:** in Ask me mode, Claude Code sends every permission prompt to `mcp__patchbay__approve`. That's an MCP tool served by Patchbay itself at `/api/mcp`, authenticated with a per-thread token. The call blocks until you answer the card in the thread: **Approve**, **Always allow**, or **Deny** with a reason the agent sees. "Always allow" remembers a simple command by its program (`npm` covers `npm test` and `npm run lint`). A compound command (anything with `;`, `&&`, `|`, `$(…)`, redirects…) is only ever remembered as that exact text. Pending approvals are cancelled when the turn ends or you press Stop. The sidebar marks threads that need you, and the tab title shows a count. When the tab is in the background, a system notification fires; Patchbay asks for permission the first time you start an Ask me thread.
 
 **Service tools:** for Claude Code threads you can mount each service's MCP server, built from the same read-only credentials as the board. Only the servers you tick are mounted (`--strict-mcp-config`), so your global MCP servers aren't loaded into fix threads.
 
@@ -89,6 +91,18 @@ The per-thread MCP config holds tokens, so it's written to `~/.patchbay/mcp/<thr
 ```bash
 npm test
 ```
+
+Unit tests, run against fixtures.
+
+```bash
+npm run dev:fake
+```
+
+```bash
+npm run smoke
+```
+
+The second command is an end-to-end smoke test, 37 checks, run against a server started with the first. It uses real HTTP, real git worktrees and the fake agent. The fake agent calls the approval tool exactly as Claude Code does, so the whole Ask me flow is covered without spending anything. It also connects a public GitHub repo to check the board against the live API.
 
 Runs each connector against fixtures shaped like the real API responses, plus the inbox ordering and credential masking. Tests write to a temp folder, never to `~/.patchbay`.
 

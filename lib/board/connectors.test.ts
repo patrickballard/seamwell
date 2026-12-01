@@ -6,7 +6,7 @@ import * as config from "./config";
 import { monthlyAmount } from "./connectors/stripe";
 import { DEMO_CONFIG, demoHttp } from "./fixtures";
 import { CONNECTORS, mergeInbox, runConnector } from "./service";
-import { DAY, dailyBuckets } from "./util";
+import { DAY, HOUR, dailyBuckets } from "./util";
 
 // `npm test` points PATCHBAY_DATA at a fresh temp folder, so the real credential file is never touched.
 const tmp = process.env.PATCHBAY_DATA ?? "";
@@ -32,7 +32,27 @@ test("GitHub: failing CI on the default branch is a bad inbox item; a fixed bran
   assert.equal(metric(s, "prs").value, "3");
   assert.equal(metric(s, "prs").sub, "2 awaiting review · 1 draft");
   assert.ok(s.items.some((i) => i.id === "gh-pr-482"), "8-day-old PR is flagged");
+  assert.ok(!s.items.some((i) => i.title.includes("feat/onboarding")), "fixed branch failure isn't flagged");
   assert.equal(metric(s, "runs").series?.length, 7);
+});
+
+test("GitHub: busy repos are capped and summarised instead of flooding the inbox", async () => {
+  const pr = (n: number, ref: string) => ({ number: n, title: `PR ${n}`, draft: false, user: { login: "u" }, created_at: new Date(NOW - 9 * DAY).toISOString(), html_url: `#${n}`, requested_reviewers: [], head: { ref, sha: `s${n}` } });
+  const run = (i: number, branch: string, conclusion: string) => ({ id: i, name: "CI", head_branch: branch, status: "completed", conclusion, created_at: new Date(NOW - HOUR).toISOString(), run_number: i, html_url: "#", head_sha: `r${i}` });
+  const http = async (url: string) => {
+    if (url.endsWith("/repos/big/repo")) return { default_branch: "main", html_url: "https://github.com/big/repo" };
+    if (url.includes("/pulls")) return Array.from({ length: 100 }, (_, i) => pr(i + 1, `branch-${i + 1}`));
+    return { total_count: 2400, workflow_runs: [run(1, "main", "success"), run(2, "branch-1", "failure"), run(3, "no-pr-branch", "failure")] };
+  };
+  const s = await runConnector(byId.github, { repo: "big/repo" }, http, NOW);
+  assert.equal(s.ok, true, s.error);
+  assert.equal(metric(s, "prs").value, "100+");
+  assert.equal(metric(s, "runs").value, "2,400");
+  assert.equal(metric(s, "runs").series, undefined, "no fake trend from a partial page");
+  const titles = s.items.map((i) => i.title);
+  assert.deepEqual(titles.filter((t) => t.includes("failing")), ["CI failing on branch-1"], "branch without a PR is ignored");
+  assert.deepEqual(titles.filter((t) => t.includes("pull requests open")), ["100+ pull requests open over 5 days"]);
+  assert.equal(s.items.length, 2);
 });
 
 test("GitHub: a malformed repository name is a readable error", async () => {
@@ -141,7 +161,8 @@ test("dailyBuckets puts timestamps on the right UTC day", () => {
 
 test("Credentials: masked secrets keep the saved token, required fields are enforced, file is private", () => {
   const gh = byId.github;
-  assert.match(config.resolveValues(gh, { repo: "a/b" }).error!, /Access token is required/);
+  assert.match(config.resolveValues(byId.sentry, { org: "o", project: "p" }).error!, /Auth token is required/);
+  assert.equal(config.resolveValues(gh, { repo: "a/b" }).values!.token, undefined, "GitHub token is optional for public repos");
   config.saveConfig("github", { repo: "a/b", token: "github_pat_SECRET1234" });
   const mode = fs.statSync(path.join(tmp, "connections.json")).mode & 0o777;
   assert.equal(mode, 0o600);

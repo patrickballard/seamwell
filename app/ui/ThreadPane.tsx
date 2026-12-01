@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ThreadEvent, ThreadView } from "@/lib/types";
 import DiffView from "./DiffView";
+import { IconArchive, IconArrowUp, IconBranch, IconChevron, IconStop, ToneGlyph } from "./Icons";
 
 const AGENT_LABEL: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 const STATUS_LABEL: Record<string, string> = {
@@ -12,7 +13,7 @@ const STATUS_LABEL: Record<string, string> = {
   error: "Failed",
   stopped: "Stopped",
 };
-const PERMISSION_LABEL: Record<string, string> = { edits: "edits only", ask: "asks before commands", full: "full auto" };
+const PERMISSION_LABEL: Record<string, string> = { edits: "Edits only", ask: "Ask me", full: "Full auto" };
 const MAX_OUTPUT = 6000;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -43,17 +44,19 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [diffVersion, setDiffVersion] = useState(0);
   const [missing, setMissing] = useState(false);
+  const [denyNote, setDenyNote] = useState<Record<string, string>>({});
+  const [copied, setCopied] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const wasRunning = useRef(false);
 
   useEffect(() => {
     const es = new EventSource(`/api/threads/${id}/events`);
     es.addEventListener("thread", (e) => {
       const next = JSON.parse((e as MessageEvent).data) as ThreadView;
-      setThread((prev) => {
-        if (prev?.running && !next.running) setDiffVersion((v) => v + 1);
-        return next;
-      });
+      if (wasRunning.current && !next.running) setDiffVersion((v) => v + 1);
+      wasRunning.current = next.running;
+      setThread(next);
     });
     es.addEventListener("event", (e) => {
       const ev = JSON.parse((e as MessageEvent).data) as ThreadEvent;
@@ -82,7 +85,6 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
     for (const e of events) if (e.kind === "approval_result" && e.callId) m.set(e.callId, e);
     return m;
   }, [events]);
-  const [denyNote, setDenyNote] = useState<Record<string, string>>({});
 
   async function answer(approvalId: string, answer: "allow" | "allow_always" | "deny") {
     const res = await fetch(`/api/threads/${id}/approvals`, {
@@ -122,72 +124,26 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
     }
   }
 
+  function copyChip(label: string, text: string) {
+    void copy(text);
+    setCopied(label);
+    setTimeout(() => setCopied(""), 1200);
+  }
+
   if (missing && !thread) {
     return (
       <div className="empty">
         <h1>Thread not found</h1>
-        <p className="muted">It may have been archived.</p>
+        <p>It may have been archived.</p>
       </div>
     );
   }
-  if (!thread) return <div className="empty muted">Loading thread…</div>;
+  if (!thread) return <div className="empty muted">Loading…</div>;
 
   const status = thread.waiting ? "waiting" : thread.running ? "running" : thread.status;
 
   return (
     <>
-      <header className="head">
-        <div className="head-row">
-          <h1>{thread.title}</h1>
-          <div className="actions" style={{ flex: "none" }}>
-            {thread.running && (
-              <button className="btn small danger" onClick={stop}>
-                Stop
-              </button>
-            )}
-            {confirmArchive ? (
-              <>
-                <span className="muted" style={{ fontSize: 12 }}>Commits the work to its branch, then removes the worktree.</span>
-                <button className="btn small danger" onClick={archive}>
-                  Archive
-                </button>
-                <button className="btn small" onClick={() => setConfirmArchive(false)}>
-                  Cancel
-                </button>
-              </>
-            ) : (
-              <button className="btn small" disabled={thread.running} onClick={() => setConfirmArchive(true)}>
-                Archive…
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="meta">
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <span className={`dot ${status}`} />
-            {STATUS_LABEL[status]}
-          </span>
-          <span>{AGENT_LABEL[thread.agent]} · {PERMISSION_LABEL[thread.permission]}</span>
-          {thread.mcp?.length ? <span>Tools: {thread.mcp.join(", ")}</span> : null}
-          {thread.source && <span>From the {thread.source.service} inbox</span>}
-          <button className="chip" title="Copy branch name" onClick={() => copy(thread.branch)}>
-            {thread.branch}
-          </button>
-          <button className="chip" title="Copy worktree path" onClick={() => copy(thread.worktreePath)}>
-            worktree
-          </button>
-          {thread.costUsd > 0 && <span className="mono">${thread.costUsd.toFixed(4)}</span>}
-        </div>
-        <div className="tabs" role="tablist">
-          <button className="tab" role="tab" aria-selected={tab === "activity"} onClick={() => setTab("activity")}>
-            Activity
-          </button>
-          <button className="tab" role="tab" aria-selected={tab === "changes"} onClick={() => setTab("changes")}>
-            Changes
-          </button>
-        </div>
-      </header>
-
       <div
         className="scroll"
         ref={scroller}
@@ -196,37 +152,112 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
       >
+        <header className="toolbar">
+          <div className="toolbar-row">
+            <h1 title={thread.title}>{thread.title}</h1>
+            <div className="actions">
+              {thread.running && (
+                <button className="btn destructive" onClick={stop}>
+                  <IconStop size={13} /> Stop
+                </button>
+              )}
+              {confirmArchive ? (
+                <span className="confirm">
+                  Commit the work to its branch and remove the worktree?
+                  <button className="btn sm destructive" onClick={archive}>
+                    Archive
+                  </button>
+                  <button className="btn sm plain" onClick={() => setConfirmArchive(false)}>
+                    Cancel
+                  </button>
+                </span>
+              ) : (
+                <button className="icon-btn" aria-label="Archive" title="Archive" disabled={thread.running} onClick={() => setConfirmArchive(true)}>
+                  <IconArchive size={15} />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="toolbar-row">
+            <div className="meta" style={{ flex: 1 }}>
+              <span className={`status ${status}`}>
+                <span className={`dot ${status}`} />
+                {STATUS_LABEL[status]}
+              </span>
+              <span>
+                {AGENT_LABEL[thread.agent]} · {PERMISSION_LABEL[thread.permission]}
+              </span>
+              {thread.costUsd > 0 && <span className="num">${thread.costUsd.toFixed(2)}</span>}
+              <button className="chip" title="Copy branch name" onClick={() => copyChip("branch", thread.branch)}>
+                <IconBranch size={12} />
+                {copied === "branch" ? "Copied" : thread.branch}
+              </button>
+              <button className="chip" title="Copy worktree path" onClick={() => copyChip("path", thread.worktreePath)}>
+                {copied === "path" ? "Copied" : "Copy path"}
+              </button>
+            </div>
+            <div className="seg" role="tablist">
+              <button role="tab" aria-selected={tab === "activity"} onClick={() => setTab("activity")}>
+                Activity
+              </button>
+              <button role="tab" aria-selected={tab === "changes"} onClick={() => setTab("changes")}>
+                Changes
+              </button>
+            </div>
+          </div>
+        </header>
+
         {tab === "activity" ? (
           <div className="feed">
+            {thread.source && (
+              <div className="note">
+                Started from the {thread.source.service} inbox
+                {thread.mcp?.length ? ` · read access to ${thread.mcp.join(", ")}` : ""}
+              </div>
+            )}
             {events.map((e) => {
               switch (e.kind) {
                 case "user":
-                  return <div key={e.seq} className="msg-user">{e.text}</div>;
+                  return (
+                    <div key={e.seq} className={`bubble ${(e.text?.length ?? 0) > 600 ? "long" : ""}`}>
+                      {e.text}
+                    </div>
+                  );
                 case "text":
-                  return <div key={e.seq} className="msg-text">{e.text}</div>;
+                  return (
+                    <div key={e.seq} className="msg">
+                      {e.text}
+                    </div>
+                  );
                 case "reasoning":
                   return (
                     <details key={e.seq} className="think">
-                      <summary className="muted">Thinking</summary>
-                      <div className="tool-body"><pre>{e.text}</pre></div>
+                      <summary>
+                        <IconChevron size={12} className="chev" />
+                        <span className="muted">Thinking</span>
+                      </summary>
+                      <div className="tool-body">
+                        <pre>{e.text}</pre>
+                      </div>
                     </details>
                   );
                 case "tool_call": {
                   const r = e.callId ? results.get(e.callId) : undefined;
-                  const dot = !r ? (thread.running ? "running" : "") : r.isError ? "error" : "idle";
+                  const dot = !r ? (thread.running ? "running" : "") : r.isError ? "error" : "ok";
                   return (
                     <details key={e.seq} className="tool">
                       <summary>
-                        <span className={`dot ${dot}`} />
+                        <IconChevron size={12} className="chev" />
                         <span className="tool-name">{e.tool}</span>
                         <span className="tool-sum">{summarise(e.tool, e.input)}</span>
+                        <span className={`dot ${dot}`} />
                       </summary>
                       <div className="tool-body">
-                        <span className="label">Input</span>
+                        <span className="tool-label">Input</span>
                         <pre>{clip(JSON.stringify(e.input, null, 2))}</pre>
                         {r && (
                           <>
-                            <span className="label">{r.isError ? "Error" : "Output"}</span>
+                            <span className="tool-label">{r.isError ? "Error" : "Output"}</span>
                             <pre>{clip(r.output) || "(no output)"}</pre>
                           </>
                         )}
@@ -238,47 +269,63 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
                   if (e.callId && callIds.has(e.callId)) return null;
                   return <pre key={e.seq}>{clip(e.output)}</pre>;
                 case "status":
-                  return <div key={e.seq} className="msg-status">{e.text}</div>;
+                  return (
+                    <div key={e.seq} className="note">
+                      {e.text}
+                    </div>
+                  );
                 case "error":
-                  return <div key={e.seq} className="msg-error">{e.text}</div>;
+                  return (
+                    <div key={e.seq} className="error-note">
+                      {e.text}
+                    </div>
+                  );
                 case "approval_request": {
                   const a = e.callId ? answers.get(e.callId) : undefined;
                   const sum = summarise(e.tool, e.input);
-                  return (
-                    <div key={e.seq} className={`approval ${a ? (a.isError ? "denied" : "approved") : "open"}`}>
-                      <div className="approval-head">
-                        <span className={`dot ${a ? (a.isError ? "error" : "idle") : "stopped"}`} />
-                        <span>
-                          {a ? (a.isError ? "Not allowed" : "Allowed") : "Wants to run"}{" "}
+                  if (a) {
+                    return (
+                      <div key={e.seq} className="alert done">
+                        <div className="alert-head">
+                          <ToneGlyph tone={a.isError ? "bad" : "ok"} />
                           <span className="tool-name">{e.tool}</span>
-                        </span>
+                          <span className="tool-sum">{sum}</span>
+                          <span className="muted" style={{ fontSize: 12, flex: "none" }}>
+                            {a.text}
+                          </span>
+                        </div>
                       </div>
-                      {sum && <pre>{clip(sum)}</pre>}
-                      {!sum && <pre>{clip(JSON.stringify(e.input, null, 2))}</pre>}
-                      {a ? (
-                        <div className="muted" style={{ fontSize: 12 }}>{a.text}</div>
-                      ) : (
-                        <>
-                          <input
-                            id={`deny-${e.callId}`}
-                            type="text"
-                            placeholder="Reason, if you deny (sent to the agent)"
-                            value={denyNote[e.callId!] ?? ""}
-                            onChange={(ev) => setDenyNote((d) => ({ ...d, [e.callId!]: ev.target.value }))}
-                          />
-                          <div className="actions">
-                            <button className="btn primary small" onClick={() => answer(e.callId!, "allow")}>
-                              Approve
-                            </button>
-                            <button className="btn small" onClick={() => answer(e.callId!, "allow_always")}>
-                              {e.text}
-                            </button>
-                            <button className="btn small danger" onClick={() => answer(e.callId!, "deny")}>
-                              Deny
-                            </button>
-                          </div>
-                        </>
-                      )}
+                    );
+                  }
+                  return (
+                    <div key={e.seq} className="alert open">
+                      <div className="alert-head">
+                        <ToneGlyph tone="warn" />
+                        <div>
+                          <div className="alert-title">Allow {e.tool === "Bash" ? "this command" : e.tool}?</div>
+                          <div className="alert-sub">The agent is paused until you decide.</div>
+                        </div>
+                      </div>
+                      <pre>{clip(sum || JSON.stringify(e.input, null, 2))}</pre>
+                      <input
+                        id={`deny-${e.callId}`}
+                        type="text"
+                        placeholder="Reason if you deny it (the agent sees this)"
+                        value={denyNote[e.callId!] ?? ""}
+                        onChange={(ev) => setDenyNote((d) => ({ ...d, [e.callId!]: ev.target.value }))}
+                      />
+                      <div className="alert-actions">
+                        <button className="btn destructive" onClick={() => answer(e.callId!, "deny")}>
+                          Deny
+                        </button>
+                        <span className="spacer" />
+                        <button className="btn" onClick={() => answer(e.callId!, "allow_always")}>
+                          {e.text}
+                        </button>
+                        <button className="btn primary" onClick={() => answer(e.callId!, "allow")}>
+                          Allow
+                        </button>
+                      </div>
                     </div>
                   );
                 }
@@ -286,40 +333,58 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
                   return null;
                 case "result":
                   return (
-                    <div key={e.seq} className="msg-result">
-                      {e.isError ? "Turn failed" : "Turn finished"}
-                      {e.durationMs ? ` · ${(e.durationMs / 1000).toFixed(0)}s` : ""}
-                      {e.costUsd ? ` · $${e.costUsd.toFixed(4)}` : ""}
+                    <div key={e.seq} className="divider">
+                      {e.isError ? "Turn failed" : "Done"}
+                      {e.durationMs ? ` · ${Math.max(1, Math.round(e.durationMs / 1000))}s` : ""}
+                      {e.costUsd ? ` · $${e.costUsd.toFixed(2)}` : ""}
                     </div>
                   );
               }
             })}
-            {thread.running && <div className="msg-status">{AGENT_LABEL[thread.agent]} is working…</div>}
+            {thread.running && !thread.waiting && (
+              <div className="note">
+                <span className="dot running" /> {AGENT_LABEL[thread.agent]} is working
+              </div>
+            )}
           </div>
         ) : (
           <DiffView id={id} version={diffVersion} />
         )}
       </div>
 
-      <div className="composer">
-        <form onSubmit={send}>
-          <textarea
-            id="followup"
-            rows={2}
-            placeholder={thread.running ? "Wait for this turn to finish, or stop it." : "Reply to the agent…"}
-            value={draft}
-            disabled={thread.running}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.currentTarget.form as HTMLFormElement).requestSubmit();
-            }}
-          />
-          <button className="btn primary" type="submit" disabled={thread.running || !draft.trim()}>
-            Send
-          </button>
-        </form>
-        <p className="hint">{err ? <span className="form-error">{err}</span> : "⌘/Ctrl + Enter to send. The agent resumes its own session."}</p>
-      </div>
+      {tab === "activity" && (
+        <div className="composer">
+          <form className="composer-bar glass" onSubmit={send}>
+            <textarea
+              id="followup"
+              rows={1}
+              aria-label="Reply to the agent"
+              placeholder={thread.running ? "The agent is working. Stop it to change course." : "Reply to the agent (Shift-Return for a new line)"}
+              value={draft}
+              disabled={thread.running}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                e.currentTarget.style.height = "auto";
+                e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  (e.currentTarget.form as HTMLFormElement).requestSubmit();
+                }
+              }}
+            />
+            <button className="send" type="submit" aria-label="Send" disabled={thread.running || !draft.trim()}>
+              <IconArrowUp size={16} />
+            </button>
+          </form>
+          {err && (
+            <p className="composer-hint">
+              <span className="err">{err}</span>
+            </p>
+          )}
+        </div>
+      )}
     </>
   );
 }

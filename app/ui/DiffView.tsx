@@ -60,7 +60,7 @@ export default function DiffView({ id, version }: { id: string; version: number 
   return (
     <div className="diff">
       <div className="actions" style={{ justifyContent: "space-between" }}>
-        <span className="muted">
+        <span className="muted" style={{ fontSize: 12.5 }}>
           {state === "loading" && "Reading the worktree…"}
           {state === "removed" && "This thread's worktree was removed."}
           {state === "error" && <span className="form-error">{err}</span>}
@@ -74,7 +74,7 @@ export default function DiffView({ id, version }: { id: string; version: number 
               "No changes yet."
             ))}
         </span>
-        <button className="btn small" onClick={load}>
+        <button className="btn sm" onClick={load}>
           Refresh
         </button>
       </div>
@@ -83,7 +83,7 @@ export default function DiffView({ id, version }: { id: string; version: number 
         return (
           <details key={p.path} className="diff-file" open={p.lines.length < 400}>
             <summary>
-              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{p.path}</span>
+              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.path}</span>
               {stat && (
                 <>
                   <span className="add">+{stat.added}</span>

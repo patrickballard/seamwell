@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentInfo, ThreadView } from "@/lib/types";
 import Board from "./Board";
+import { IconBoard, IconPlus, IconThread } from "./Icons";
 import NewThread from "./NewThread";
 import ThreadPane from "./ThreadPane";
 
@@ -10,10 +11,10 @@ const AGENT_LABEL: Record<string, string> = { claude: "Claude Code", codex: "Cod
 
 export function ago(ts: number) {
   const s = Math.round((Date.now() - ts) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
+  if (s < 60) return "now";
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
 }
 
 /** `null` is the board; any other value is a thread id. Mirrored in the URL hash. */
@@ -24,64 +25,128 @@ export default function App() {
   const [agents, setAgents] = useState<AgentInfo[]>([]);
   const [view, setView] = useState<View>(null);
   const [showNew, setShowNew] = useState(false);
+  const waitingBefore = useRef(new Set<string>());
 
+  const [offline, setOffline] = useState(false);
   const refresh = useCallback(async () => {
-    const res = await fetch("/api/threads");
-    if (res.ok) setThreads(await res.json());
+    try {
+      const res = await fetch("/api/threads");
+      if (res.ok) setThreads(await res.json());
+      setOffline(false);
+    } catch {
+      setOffline(true); // the server stopped; keep the last list and say so
+    }
   }, []);
 
   useEffect(() => {
     fetch("/api/agents")
       .then((r) => (r.ok ? r.json() : []))
       .then(setAgents);
-    const fromHash = location.hash.slice(1);
-    if (fromHash && fromHash !== "board") setView(fromHash);
+    // Follow the address bar: pasted links, back/forward and hand-edited #ids all switch the view.
+    const fromHash = () => {
+      const h = location.hash.slice(1);
+      setView(h && h !== "board" ? h : null);
+    };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    window.addEventListener("popstate", fromHash);
     refresh();
-    const t = setInterval(refresh, 3000);
-    return () => clearInterval(t);
+    const t = setInterval(refresh, 2500);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("hashchange", fromHash);
+      window.removeEventListener("popstate", fromHash);
+    };
   }, [refresh]);
+
+  // Approvals block the agent, so surface them: a count in the tab title and a notification when hidden.
+  useEffect(() => {
+    const waiting = threads.filter((t) => t.waiting > 0);
+    document.title = waiting.length ? `(${waiting.length}) Patchbay` : "Patchbay";
+    for (const t of waiting) {
+      if (waitingBefore.current.has(t.id)) continue;
+      try {
+        if (document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
+          const n = new Notification(`${AGENT_LABEL[t.agent]} needs your approval`, { body: t.title, tag: t.id });
+          n.onclick = () => {
+            window.focus();
+            go(t.id);
+          };
+        }
+      } catch {}
+    }
+    waitingBefore.current = new Set(waiting.map((t) => t.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threads]);
 
   const go = (v: View) => {
     setView(v);
-    history.replaceState(null, "", v ? `#${v}` : location.pathname);
+    // pushState so Back returns to the previous thread or the board.
+    if ((location.hash.slice(1) || null) !== v) history.pushState(null, "", v ? `#${v}` : location.pathname);
+  };
+
+  const added = (t: ThreadView) => {
+    setThreads((prev) => [t, ...prev]);
+    go(t.id);
   };
 
   return (
     <div className="shell">
-      <aside className="side">
+      <aside className="sidebar glass">
         <div className="brand">
-          <span className="jack" aria-hidden="true" />
+          <span className="brand-mark" aria-hidden="true">
+            <svg width="10" height="10" viewBox="0 0 10 10">
+              <circle cx="2.5" cy="5" r="1.6" fill="currentColor" />
+              <circle cx="7.5" cy="5" r="1.6" fill="currentColor" />
+            </svg>
+          </span>
           Patchbay
         </div>
-        <button className="btn primary new" onClick={() => setShowNew(true)}>
-          New thread
+        <button className="btn primary side-new" onClick={() => setShowNew(true)}>
+          <IconPlus size={14} /> New thread
         </button>
-        <div className="list" style={{ flex: "none", paddingBottom: 0 }}>
-          <button className={`item ${view === null ? "on" : ""}`} onClick={() => go(null)}>
+
+        <div className="side-list">
+          <button className={`side-item ${view === null ? "on" : ""}`} onClick={() => go(null)}>
+            <span className="ic">
+              <IconBoard />
+            </span>
             <span className="t">Board</span>
-            <span className="m">Inbox, deploys, errors, revenue</span>
           </button>
         </div>
-        <div className="list">
-          <div className="list-label">Threads</div>
-          {threads.length === 0 && <p className="muted" style={{ padding: "4px 8px", margin: 0 }}>No threads yet.</p>}
-          {threads.map((t) => (
-            <button key={t.id} className={`item ${t.id === view ? "on" : ""}`} onClick={() => go(t.id)}>
-              <span className="t">{t.title}</span>
-              <span className="m">
-                <span className={`dot ${t.waiting ? "stopped" : t.running ? "running" : t.status}`} />
-                {t.waiting ? "Needs you · " : ""}
-                {AGENT_LABEL[t.agent]} · {ago(t.updatedAt)}
-                {t.costUsd > 0 && ` · $${t.costUsd.toFixed(2)}`}
-              </span>
-            </button>
-          ))}
+
+        <div className="side-label">Threads</div>
+        <div className="side-list grow">
+          {threads.length === 0 && <p className="side-empty">No threads yet</p>}
+          {threads.map((t) => {
+            const state = t.waiting ? "waiting" : t.running ? "running" : t.status;
+            return (
+              <button key={t.id} className={`side-item ${t.id === view ? "on" : ""}`} onClick={() => go(t.id)} title={t.title}>
+                <span className="ic">
+                  <IconThread />
+                </span>
+                <span className="t">{t.title}</span>
+                <span className="s">
+                  <span className={`dot ${state}`} />
+                  {t.waiting ? "Needs you" : AGENT_LABEL[t.agent]}
+                  <span style={{ marginLeft: "auto" }}>{ago(t.updatedAt)}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
-        <div className="agents" aria-label="Agent CLIs">
+
+        {offline && (
+          <div className="offline" role="status">
+            <span className="dot bad" /> Can&apos;t reach the Patchbay server. Start it with <span className="mono">npm run dev</span>.
+          </div>
+        )}
+        <div className="side-foot" aria-label="Agent CLIs">
           {agents.map((a) => (
-            <span key={a.id} className="muted" title={a.version}>
-              <span className={`dot ${a.installed ? "idle" : ""}`} style={{ display: "inline-block", marginRight: 6 }} />
-              {a.label} {a.installed ? "" : "· not installed"}
+            <span key={a.id} title={a.version} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span className={`dot ${a.installed ? "ok" : ""}`} />
+              {a.label}
+              {!a.installed && <span style={{ color: "var(--text-3)" }}>not installed</span>}
             </span>
           ))}
         </div>
@@ -98,13 +163,7 @@ export default function App() {
             }}
           />
         ) : (
-          <Board
-            agents={agents}
-            onThreadCreated={(t) => {
-              setThreads((prev) => [t, ...prev]);
-              go(t.id);
-            }}
-          />
+          <Board agents={agents} onThreadCreated={added} />
         )}
       </main>
 
@@ -114,8 +173,7 @@ export default function App() {
           onClose={() => setShowNew(false)}
           onCreated={(t) => {
             setShowNew(false);
-            setThreads((prev) => [t, ...prev]);
-            go(t.id);
+            added(t);
           }}
         />
       )}

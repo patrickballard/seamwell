@@ -26,6 +26,7 @@ export interface McpOption {
 export function serviceServer(id: ServiceId, cfg: Record<string, string>): McpServer | null {
   switch (id) {
     case "github":
+      if (!cfg.token) return null; // the hosted server needs a token
       // GitHub's hosted server accepts a PAT. The token's own scopes are what actually keep it read-only;
       // the header asks the server to hide write tools as well.
       return {
