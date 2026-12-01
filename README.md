@@ -9,7 +9,25 @@ A local cockpit for coding agents and the services around your app.
 
 It doesn't wrap any model API. It launches the agent CLIs you already have installed and signed in to, the same way T3 Code does.
 
-## Run it
+## Install
+
+You need Node.js 20.9 or newer, git, and Claude Code or Codex installed and signed in.
+
+```bash
+npx seamwell
+```
+
+It starts on the first free port from 3100, only on `127.0.0.1`, and opens your browser. Your data lives in `~/.seamwell`. Press Ctrl+C to stop it.
+
+To look around first with sample data and nothing connected, run:
+
+```bash
+npx seamwell --demo
+```
+
+The demo shows a pricing refactor that broke checkout, the impact ranking, two drafted fixes marked **Ready to fix**, and an earlier fix verified as **Fixed**. `npx seamwell --help` lists the other options: `--port` and `--no-open`.
+
+## Develop
 
 ```bash
 npm install
@@ -19,11 +37,9 @@ npm install
 npm run dev
 ```
 
-Open http://127.0.0.1:3100, click **New thread**, give it the full path to a git repo and a task.
+Open http://127.0.0.1:3100. `npm run dev:demo` runs with sample data. `npm run dev:fake` runs on port 3101 with `scripts/fake-claude.js` standing in for Claude Code, so you can work without spending anything; it keeps its data in your temp folder.
 
-`npm run dev:demo` fills the board with sample data (a pricing refactor that broke checkout), so you can see it before adding any tokens. It shows the impact ranking, two drafted fixes marked **Ready to fix**, and an earlier fix thread verified as **Fixed**.
-
-`npm run dev:fake` starts the app with `scripts/fake-claude.js` standing in for Claude Code. Use it to work on the UI without spending anything. It keeps its data in your temp folder.
+**Packaging:** `npm run package` builds the self-contained server the `seamwell` command runs (`dist/app`, about 18 MB, no native binaries). `npm run pack-test` packs it exactly as npm would publish it, installs it into an empty folder, and runs it: demo mode, a second copy on another port, a real thread with the fake agent, and Ctrl+C with a browser stream still open.
 
 ## What a thread does
 

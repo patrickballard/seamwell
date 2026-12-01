@@ -6,3 +6,6 @@ next-env.d.ts
 .scratch
 .claude/worktrees/
 .next-fake
+dist
+.next-pkg
+*.tgz

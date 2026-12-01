@@ -52,6 +52,11 @@ jobs:
           npm run smoke
         shell: bash
 
+      - name: Package test
+        env:
+          SEAMWELL_SECRETS: file
+        run: npm run pack-test
+
       - name: Server log on failure
         if: failure()
         run: tail -n 200 dev.log || true

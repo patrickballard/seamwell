@@ -1,0 +1,167 @@
+#!/usr/bin/env node
+// `npx seamwell`: checks what Seamwell needs, starts the packaged server on a free local port,
+// and opens it in the browser.
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const pkg = JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"), "utf8"));
+const app = path.join(here, "..", "dist", "app");
+
+const HELP = `Seamwell ${pkg.version}
+Your production signals, joined up and handed to the coding agent you already pay for.
+
+Usage
+  npx seamwell [options]
+
+Options
+  --demo         Open with sample data and nothing connected. A safe first look.
+  --port <n>     Port to use (default: the first free one from 3100).
+  --no-open      Don't open the browser.
+  -v, --version  Print the version.
+  -h, --help     Show this help.
+
+Seamwell only listens on 127.0.0.1. Your data lives in ~/.seamwell.`;
+
+// ---- arguments ----
+const args = process.argv.slice(2);
+const flag = (...names) => names.some((n) => args.includes(n));
+if (flag("-h", "--help")) {
+  console.log(HELP);
+  process.exit(0);
+}
+if (flag("-v", "--version")) {
+  console.log(pkg.version);
+  process.exit(0);
+}
+const known = new Set(["--demo", "--no-open", "--port"]);
+const portAt = args.indexOf("--port");
+for (const [i, a] of args.entries()) {
+  if (i === portAt + 1 && portAt !== -1) continue;
+  if (!known.has(a)) fail(`Unknown option ${a}. Run npx seamwell --help.`);
+}
+const demo = flag("--demo");
+const open = !flag("--no-open");
+let wantPort = 3100;
+if (portAt !== -1) {
+  wantPort = Number(args[portAt + 1]);
+  if (!Number.isInteger(wantPort) || wantPort < 1 || wantPort > 65535) fail("--port needs a number between 1 and 65535.");
+}
+
+function fail(msg) {
+  console.error(`\n  ${msg}\n`);
+  process.exit(1);
+}
+
+// ---- requirements ----
+const [major, minor] = process.versions.node.split(".").map(Number);
+if (major < 20 || (major === 20 && minor < 9)) fail(`Seamwell needs Node.js 20.9 or newer. You have ${process.versions.node}.`);
+if (!fs.existsSync(path.join(app, "server.js"))) fail("This copy of Seamwell is incomplete (dist/app is missing). Reinstall it with npx seamwell@latest.");
+
+const has = (cmd) => !spawnSync(cmd, ["--version"], { stdio: "ignore" }).error;
+if (!has("git")) fail("Seamwell needs git. Install it from https://git-scm.com and try again.");
+const agents = [has("claude") && "Claude Code", has("codex") && "Codex"].filter(Boolean);
+
+// ---- port ----
+function free(port) {
+  return new Promise((resolve) => {
+    const s = net.createServer();
+    s.once("error", () => resolve(false));
+    s.once("listening", () => s.close(() => resolve(true)));
+    s.listen(port, "127.0.0.1");
+  });
+}
+async function pickPort() {
+  if (portAt !== -1) {
+    if (await free(wantPort)) return wantPort;
+    fail(`Port ${wantPort} is in use. Pick another with --port, or leave it out to find a free one.`);
+  }
+  for (let p = wantPort; p < wantPort + 50; p++) if (await free(p)) return p;
+  fail(`No free port between ${wantPort} and ${wantPort + 49}. Pick one with --port.`);
+}
+
+function openBrowser(url) {
+  const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
+  const cmdArgs = process.platform === "win32" ? ["/c", "start", "", url] : [url];
+  try {
+    spawn(cmd, cmdArgs, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+  } catch {}
+}
+
+// ---- start ----
+const port = await pickPort();
+const url = `http://127.0.0.1:${port}`;
+const env = {
+  ...process.env,
+  NODE_ENV: "production",
+  PORT: String(port),
+  HOSTNAME: "127.0.0.1",
+  NEXT_TELEMETRY_DISABLED: "1",
+  // Bundled dependencies ship as _modules (npm won't publish node_modules); see scripts/package.mjs.
+  NODE_PATH: path.join(app, "_modules"),
+};
+if (demo) {
+  env.SEAMWELL_DEMO = "1";
+  env.SEAMWELL_SECRETS = "file";
+  env.SEAMWELL_DATA = path.join(os.tmpdir(), "seamwell-demo");
+}
+
+console.log(`\n  Seamwell ${pkg.version}${demo ? " (demo data)" : ""}`);
+if (!agents.length && !demo) {
+  console.log("  No coding agent found. Install Claude Code (https://claude.com/claude-code) or Codex to start threads.");
+  console.log("  You can still connect services and look around, or try npx seamwell --demo.");
+}
+console.log("  Starting…");
+
+const child = spawn(process.execPath, [path.join(app, "server.js")], { cwd: app, env, stdio: ["ignore", "pipe", "pipe"] });
+let log = "";
+child.stdout.on("data", (d) => (log = (log + d).slice(-4000)));
+child.stderr.on("data", (d) => {
+  log = (log + d).slice(-4000);
+  if (ready) process.stderr.write(d); // after startup, real errors should be visible
+});
+
+let ready = false;
+let stopping = false;
+const stop = () => {
+  if (stopping) return;
+  stopping = true;
+  child.kill("SIGTERM");
+  // Backstop: if the server hasn't exited in 5 seconds, force it.
+  setTimeout(() => child.exitCode === null && child.signalCode === null && child.kill("SIGKILL"), 5000).unref();
+};
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
+child.on("exit", (code, signal) => {
+  if (stopping) {
+    console.log("  Stopped.");
+    process.exit(0);
+  }
+  if (!ready) {
+    console.error(`\n  Seamwell stopped while starting (${signal ?? `exit ${code}`}). Its output:\n\n${log}`);
+    process.exit(1);
+  }
+  process.exit(code ?? 0);
+});
+
+const deadline = Date.now() + 60_000;
+while (!ready) {
+  if (Date.now() > deadline) {
+    child.kill("SIGTERM");
+    fail(`Seamwell didn't start within 60 seconds. Its output:\n\n${log}`);
+  }
+  try {
+    const r = await fetch(`${url}/api/agents`, { signal: AbortSignal.timeout(2000) });
+    if (r.ok) ready = true;
+  } catch {}
+  if (!ready) await new Promise((r) => setTimeout(r, 250));
+}
+
+console.log(`\n  Ready at ${url}`);
+if (agents.length) console.log(`  Agents found: ${agents.join(", ")}`);
+console.log("  Press Ctrl+C to stop.\n");
+if (open) openBrowser(url);

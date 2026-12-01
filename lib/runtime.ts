@@ -32,6 +32,12 @@ if (!gx.__swExitHook) {
     for (const p of procs.values()) p.kill("SIGTERM");
     for (const ac of preparing.values()) ac.abort();
   });
+  // Ctrl+C or a stop signal must end the server promptly. Left to itself, the HTTP server waits
+  // for open connections, and a browser tab keeps a thread's event stream open indefinitely.
+  // Exiting runs the "exit" handler above, which stops agents and setup commands first.
+  const shutdown = () => process.exit(0);
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
 }
 
 export function isRunning(id: string) {

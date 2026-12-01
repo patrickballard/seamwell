@@ -35,12 +35,16 @@
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
     ".next-fake/types/**/*.ts",
-    ".next-fake/dev/types/**/*.ts"
+    ".next-fake/dev/types/**/*.ts",
+    ".next-pkg/types/**/*.ts",
+    ".next-pkg/dev/types/**/*.ts"
   ],
   "exclude": [
     ".claude/worktrees",
     ".next-fake",
+    ".next-pkg",
     ".scratch",
+    "dist",
     "node_modules"
   ]
 }
