@@ -31,7 +31,8 @@ Open http://127.0.0.1:3100, click **New thread**, give it the full path to a git
    - Claude Code: `claude -p --output-format stream-json --verbose --permission-mode …`, with the prompt on stdin. Follow-ups pass `--resume <session>`.
    - Codex: `codex exec --json …`. Follow-ups use `codex exec resume <thread>`.
 3. Turns each agent's JSON-lines output into one event format (`lib/types.ts`), saves it to `~/.patchbay/events/<id>.jsonl`, and streams it to the browser over server-sent events.
-4. **Changes** shows `git diff` against the thread's starting commit, new files included.
+4. **Changes** shows `git diff` against the thread's starting commit, new files included, with old and new line numbers. Files over 400 lines start collapsed.
+   - **Line comments:** hover a line and click **+** to leave a comment (⌘/Ctrl-Return saves, Esc cancels). Comments are drafts you can edit or delete; they're kept in the browser per thread, so a reload doesn't lose them. **Send N comments** sends them all to the agent as one follow-up: each comment's `path:line`, the quoted line, then your comment. Added and unchanged lines use new-file line numbers; deleted lines use old-file numbers and are labelled as deleted. Sending is disabled while the agent is working.
 5. **Archive** commits any uncommitted work to the thread's branch, then removes the worktree. The branch stays, so nothing is lost. Merge it or open a PR from it as usual.
 
 Permissions are set per thread:
@@ -92,7 +93,7 @@ The per-thread MCP config holds tokens, so it's written to `~/.patchbay/mcp/<thr
 npm test
 ```
 
-Unit tests, run against fixtures.
+Unit tests, run against fixtures (plus the diff parser against real `git diff` output).
 
 ```bash
 npm run dev:fake
@@ -125,6 +126,9 @@ lib/
     mcp.ts       Per-thread MCP config: approval server and vendor servers
   approvals.ts   Approval gate
   pending.ts     Approvals waiting on you
+  diff/
+    patch.ts     Parses git diff into files and lines with old/new line numbers
+    review.ts    Line comments and the follow-up message they become
 app/api/       threads, events (SSE), messages, stop, diff, approvals, agents, board, connections, fix/context, mcp
 app/ui/        App shell, board, connections, thread view, diff view, new-thread dialog
 ```
