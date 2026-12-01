@@ -44,6 +44,20 @@ Permissions are set per thread:
 | Edits only | `acceptEdits`: edits files; commands that need approval are refused | `--full-auto` (workspace-write sandbox) |
 | Full auto | `bypassPermissions` | `--dangerously-bypass-approvals-and-sandbox` |
 
+
+## Worktree setup
+
+A new worktree has only what git tracks, so no `.env` files and no `node_modules`. Unless you untick **Prepare the worktree** in the New thread or Fix sheet, Patchbay sets it up before the agent starts. Each step shows in the thread as it happens.
+
+1. **Environment files.** Copies every `.env*` file that your repo's `.gitignore` ignores, including nested ones like `apps/web/.env.local`, and keeps each file's permissions. Since git ignores them, archiving a thread can never commit them. Files inside `node_modules` are skipped.
+2. **Dependencies.** The package manager is chosen from the lockfile: `pnpm-lock.yaml`, `bun.lock`, `yarn.lock` or `package-lock.json`.
+   - **Clone:** if the lockfile matches your checkout's, Patchbay clones your `node_modules` copy-on-write (`cp -c` on APFS). That takes well under a second and uses no extra disk until something changes.
+   - **Install:** otherwise it runs a frozen install (`pnpm install --frozen-lockfile`, `npm ci`, `yarn install --immutable` and so on). It also installs for workspaces and monorepos, since those keep `node_modules` in each package.
+   - **Skip:** with no lockfile it doesn't install, because that could change versions.
+3. **`.patchbay/setup.sh`.** If your repo has one, Patchbay runs it in the worktree with `PATCHBAY_REPO` and `PATCHBAY_WORKTREE` set. Use it for things like codegen, `prisma generate` or seeding a local database.
+
+Every step is best-effort. A failure shows its output in the thread, and the agent starts anyway, since it can usually install things itself. **Stop** during setup kills the running command and everything it started, then leaves the thread stopped without starting the agent. The agent can read the copied `.env` files, as it could in your own checkout. In Ask me mode, any command it runs still needs your approval.
+
 ## The board
 
 Open **Board** in the sidebar, then **Connections**. Each service asks for a read-only token; Patchbay tests it against the live API and only saves it if that works.

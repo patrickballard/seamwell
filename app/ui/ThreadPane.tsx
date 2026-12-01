@@ -8,6 +8,7 @@ import PrSheet from "./PrSheet";
 
 const AGENT_LABEL: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 const STATUS_LABEL: Record<string, string> = {
+  preparing: "Setting up",
   running: "Working",
   waiting: "Needs you",
   idle: "Ready",
@@ -202,7 +203,7 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
   }
   if (!thread) return <div className="empty muted">Loading…</div>;
 
-  const status = thread.waiting ? "waiting" : thread.running ? "running" : thread.status;
+  const status = thread.waiting ? "waiting" : thread.status === "preparing" ? "preparing" : thread.running ? "running" : thread.status;
 
   return (
     <>
@@ -442,7 +443,7 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
             })}
             {thread.running && !thread.waiting && (
               <div className="note">
-                <span className="dot running" /> {AGENT_LABEL[thread.agent]} is working
+                <span className="dot running" /> {thread.status === "preparing" ? "Setting up the worktree" : `${AGENT_LABEL[thread.agent]} is working`}
               </div>
             )}
           </div>

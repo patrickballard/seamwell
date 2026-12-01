@@ -29,6 +29,40 @@ export function useLastRepo(): [string, (v: string) => void, () => void] {
   return [repo, setRepo, remember];
 }
 
+const SETUP_KEY = "patchbay.prepareWorktree";
+
+/** Whether to set up new worktrees (env files, dependencies, setup script). On by default; remembered. */
+export function usePrepare(): [boolean, (v: boolean) => void] {
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(SETUP_KEY) === "off") setOn(false);
+    } catch {}
+  }, []);
+  const set = (v: boolean) => {
+    setOn(v);
+    try {
+      localStorage.setItem(SETUP_KEY, v ? "on" : "off");
+    } catch {}
+  };
+  return [on, set];
+}
+
+export function PrepareOption({ value, onChange, id }: { value: boolean; onChange: (v: boolean) => void; id: string }) {
+  return (
+    <label className="check-row" style={{ paddingBottom: 0 }}>
+      <input type="checkbox" id={id} checked={value} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        Prepare the worktree
+        <small>
+          Copy your ignored .env files and bring in dependencies before the agent starts. node_modules is cloned from your
+          checkout when the lockfile matches, otherwise installed. Runs .patchbay/setup.sh if your repo has one.
+        </small>
+      </span>
+    </label>
+  );
+}
+
 export default function NewThread({
   agents,
   onClose,
@@ -41,6 +75,7 @@ export default function NewThread({
   const [repoPath, setRepoPath, rememberRepo] = useLastRepo();
   const [agent, setAgent] = useState<AgentId>(agents.find((a) => a.installed)?.id ?? "claude");
   const [permission, setPermission] = useState<PermissionMode>("ask");
+  const [prepare, setPrepare] = usePrepare();
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -54,7 +89,7 @@ export default function NewThread({
       const res = await fetch("/api/threads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repoPath, agent, permission, prompt }),
+        body: JSON.stringify({ repoPath, agent, permission, prompt, setup: prepare }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Couldn't start the thread.");
@@ -111,6 +146,8 @@ export default function NewThread({
         <legend className="field-label">Permissions</legend>
         <PermissionChoices value={permission} agent={agent} onChange={setPermission} />
       </fieldset>
+
+      <PrepareOption id="prepare" value={prepare} onChange={setPrepare} />
     </Sheet>
   );
 }

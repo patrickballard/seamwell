@@ -119,7 +119,7 @@ export default function App() {
         <div className="side-list grow">
           {threads.length === 0 && <p className="side-empty">No threads yet</p>}
           {threads.map((t) => {
-            const state = t.waiting ? "waiting" : t.running ? "running" : t.status;
+            const state = t.waiting ? "waiting" : t.status === "preparing" ? "preparing" : t.running ? "running" : t.status;
             return (
               <button key={t.id} className={`side-item ${t.id === view ? "on" : ""}`} onClick={() => go(t.id)} title={t.title}>
                 <span className="ic">
@@ -128,7 +128,7 @@ export default function App() {
                 <span className="t">{t.title}</span>
                 <span className="s">
                   <span className={`dot ${state}`} />
-                  {t.waiting ? "Needs you" : AGENT_LABEL[t.agent]}
+                  {t.waiting ? "Needs you" : t.status === "preparing" ? "Setting up" : AGENT_LABEL[t.agent]}
                   <span style={{ marginLeft: "auto" }}>{ago(t.updatedAt)}</span>
                 </span>
               </button>

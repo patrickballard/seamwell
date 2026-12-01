@@ -26,7 +26,7 @@ function state(): StoreState {
     if (fs.existsSync(THREADS_FILE)) {
       for (const t of JSON.parse(fs.readFileSync(THREADS_FILE, "utf8")) as Thread[]) {
         // A process can't survive a server restart, so a "running" thread is really stopped.
-        if (t.status === "running") t.status = "stopped";
+        if (t.status === "running" || t.status === "preparing") t.status = "stopped";
         threads.set(t.id, t);
       }
     }

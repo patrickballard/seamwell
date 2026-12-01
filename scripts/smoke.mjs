@@ -66,7 +66,8 @@ const main = async () => {
   const r = repo("main");
   const empty = repo("empty", false);
   const notGit = fs.mkdtempSync(path.join(os.tmpdir(), "pb-smoke-plain-"));
-  const make = (b) => post("/api/threads", { agent: "claude", permission: "edits", prompt: "quick", repoPath: r.dir, ...b });
+  // Most checks skip worktree setup so the event sequence stays exact; setup has its own section below.
+  const make = (b) => post("/api/threads", { agent: "claude", permission: "edits", prompt: "quick", repoPath: r.dir, setup: false, ...b });
   ok((await make({ repoPath: "relative/path" })).status === 400, "rejects a relative path");
   ok(/No folder/.test((await make({ repoPath: "/nope/nope" })).body.error), "rejects a missing folder");
   ok(/isn't inside a git repository/.test((await make({ repoPath: notGit })).body.error), "rejects a folder that isn't a repo");
@@ -90,6 +91,40 @@ const main = async () => {
   ok((await post(`/api/threads/${t1}/messages`, { prompt: "again" })).status === 200, "accepts a follow-up");
   d = await idle(t1);
   ok(d.events.some((e) => e.kind === "text" && e.text === "Done (resumed)."), "follow-up resumes the agent session");
+
+  // Worktree setup: ignored .env files copied, node_modules cloned, setup script run, secrets never committed
+  const setupRepo = repo("setup");
+  fs.writeFileSync(path.join(setupRepo.dir, ".gitignore"), ".env*\nnode_modules\nsetup-ran\n");
+  fs.writeFileSync(path.join(setupRepo.dir, "package.json"), JSON.stringify({ name: "app", version: "1.0.0" }));
+  fs.writeFileSync(path.join(setupRepo.dir, "package-lock.json"), JSON.stringify({ name: "app", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "app", version: "1.0.0" } } }));
+  fs.mkdirSync(path.join(setupRepo.dir, ".patchbay"));
+  fs.writeFileSync(path.join(setupRepo.dir, ".patchbay/setup.sh"), "touch setup-ran\n");
+  setupRepo.git("add", ".");
+  setupRepo.git("-c", "user.name=smoke", "-c", "user.email=smoke@example.com", "commit", "-qm", "app");
+  fs.writeFileSync(path.join(setupRepo.dir, ".env.local"), "STRIPE_KEY=sk_test_smoke\n");
+  fs.mkdirSync(path.join(setupRepo.dir, "node_modules/dep"), { recursive: true });
+  fs.writeFileSync(path.join(setupRepo.dir, "node_modules/dep/index.js"), "module.exports = 42;\n");
+  const setupThread = (await make({ repoPath: setupRepo.dir, setup: true, title: "Smoke: setup" })).body;
+  d = await idle(setupThread.id);
+  const notes = d.events.filter((e) => e.kind === "status").map((e) => e.text);
+  ok(notes.includes("Copied 1 environment file: .env.local"), "setup copies ignored .env files", notes.join(" | "));
+  ok(notes.some((n) => n.startsWith("Cloned node_modules from your checkout")), "setup clones node_modules when the lockfile matches");
+  ok(notes.some((n) => n.startsWith("Ran .patchbay/setup.sh")), "setup runs .patchbay/setup.sh");
+  ok(d.events.findIndex((e) => e.kind === "tool_call") > d.events.findIndex((e) => e.text?.startsWith("Ran .patchbay")), "the agent starts after setup");
+  ok(fs.existsSync(path.join(setupThread.worktreePath, "node_modules/dep/index.js")) && fs.existsSync(path.join(setupThread.worktreePath, "setup-ran")), "the worktree has dependencies and the script's output");
+  await api(`/api/threads/${setupThread.id}`, { method: "DELETE" });
+  ok(!setupRepo.git("show", "--name-only", "--format=", setupThread.branch).includes(".env.local"), "archiving never commits the copied .env file");
+
+  const slowSetup = repo("slow-setup");
+  fs.mkdirSync(path.join(slowSetup.dir, ".patchbay"));
+  fs.writeFileSync(path.join(slowSetup.dir, ".patchbay/setup.sh"), "sleep 30\n");
+  slowSetup.git("add", ".");
+  slowSetup.git("-c", "user.name=smoke", "-c", "user.email=smoke@example.com", "commit", "-qm", "slow");
+  const ss = (await make({ repoPath: slowSetup.dir, setup: true })).body;
+  await until(async () => (await thread(ss.id)).thread.status === "preparing", "setup to start");
+  await post(`/api/threads/${ss.id}/stop`, {});
+  d = await idle(ss.id);
+  ok(d.thread.status === "stopped" && !d.events.some((e) => e.kind === "tool_call"), "stop during setup stops it without starting the agent");
 
   // Busy, stop, archive guard
   const slow = (await make({ prompt: "slow task" })).body.id;

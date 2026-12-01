@@ -6,7 +6,7 @@ import { CONNECTORS, configFor } from "@/lib/board/service";
 import type { ServiceId } from "@/lib/board/types";
 import { createWorktree, currentBranch, repoRoot } from "@/lib/git";
 import { body, error, guard, json } from "@/lib/http";
-import { runTurn, view } from "@/lib/runtime";
+import { startThread, view } from "@/lib/runtime";
 import { listThreads, putThread, WORKTREES_DIR } from "@/lib/store";
 import type { AgentId, PermissionMode, Thread } from "@/lib/types";
 
@@ -42,6 +42,7 @@ export async function POST(req: Request) {
     title: string;
     mcp: ServiceId[];
     source: { service: ServiceId; itemId: string; title: string };
+    setup: boolean;
   }>(req);
   const prompt = typeof b.prompt === "string" ? b.prompt.trim() : "";
   const repoPath = typeof b.repoPath === "string" ? b.repoPath.trim() : "";
@@ -106,6 +107,7 @@ export async function POST(req: Request) {
     mcpToken: permission === "ask" ? randomBytes(24).toString("hex") : undefined,
   };
   putThread(thread);
-  runTurn(thread, prompt, new URL(req.url).origin);
+  // Set up the worktree (env files, dependencies, setup script) unless the caller opted out.
+  startThread(thread, prompt, new URL(req.url).origin, b.setup !== false);
   return json(view(thread), 201);
 }

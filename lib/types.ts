@@ -9,7 +9,8 @@ export type AgentId = "claude" | "codex";
  */
 export type PermissionMode = "edits" | "ask" | "full";
 
-export type ThreadStatus = "running" | "idle" | "error" | "stopped";
+/** "preparing": the worktree is being set up (env files, dependencies) before the agent starts. */
+export type ThreadStatus = "preparing" | "running" | "idle" | "error" | "stopped";
 
 export interface Thread {
   id: string;

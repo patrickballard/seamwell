@@ -5,7 +5,7 @@ import type { InboxItem, ServiceId } from "@/lib/board/types";
 import type { ContextPack } from "@/lib/fix/context";
 import type { AgentId, AgentInfo, PermissionMode, ThreadView } from "@/lib/types";
 import { IconBranch, IconChevron, IconDoc, ToneGlyph } from "./Icons";
-import { AgentChoices, PermissionChoices, requestNotifications, useLastRepo } from "./NewThread";
+import { AgentChoices, PermissionChoices, PrepareOption, requestNotifications, useLastRepo, usePrepare } from "./NewThread";
 import { ServiceChip } from "./ServiceChip";
 import Sheet from "./Sheet";
 
@@ -27,6 +27,7 @@ export default function FixDialog({
   const [repoPath, setRepoPath, rememberRepo] = useLastRepo();
   const [agent, setAgent] = useState<AgentId>(agents.find((a) => a.installed)?.id ?? "claude");
   const [permission, setPermission] = useState<PermissionMode>("ask");
+  const [prepare, setPrepare] = usePrepare();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -61,6 +62,7 @@ export default function FixDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           repoPath,
+          setup: prepare,
           agent,
           permission,
           prompt,
@@ -183,6 +185,7 @@ export default function FixDialog({
             <legend className="field-label">Permissions</legend>
             <PermissionChoices value={permission} agent={agent} onChange={setPermission} />
           </fieldset>
+          <PrepareOption id="fix-prepare" value={prepare} onChange={setPrepare} />
 
           <details className="think">
             <summary>
