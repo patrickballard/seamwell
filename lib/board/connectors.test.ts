@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import * as config from "./config";
+import { monthlyAmount } from "./connectors/stripe";
+import { DEMO_CONFIG, demoHttp } from "./fixtures";
+import { CONNECTORS, mergeInbox, runConnector } from "./service";
+import { DAY, dailyBuckets } from "./util";
+
+// `npm test` points PATCHBAY_DATA at a fresh temp folder, so the real credential file is never touched.
+const tmp = process.env.PATCHBAY_DATA ?? "";
+assert.ok(tmp.includes("pb-test"), "run with npm test so credentials go to a temp folder");
+
+const NOW = Date.parse("2026-12-01T15:00:00Z");
+const byId = Object.fromEntries(CONNECTORS.map((c) => [c.id, c]));
+
+async function run(id: keyof typeof DEMO_CONFIG, cfg = DEMO_CONFIG[id]) {
+  const snap = await runConnector(byId[id], cfg, demoHttp(NOW), NOW);
+  assert.equal(snap.ok, true, snap.error);
+  return snap;
+}
+const metric = (s: Awaited<ReturnType<typeof run>>, id: string) => s.metrics.find((m) => m.id === id)!;
+
+test("GitHub: failing CI on the default branch is a bad inbox item; a fixed branch failure is not", async () => {
+  const s = await run("github");
+  assert.equal(metric(s, "ci").value, "1 failing");
+  assert.equal(metric(s, "ci").tone, "bad");
+  const fails = s.items.filter((i) => i.id.startsWith("gh-run"));
+  assert.deepEqual(fails.map((i) => i.title), ["CI failing on main"]);
+  assert.equal(fails[0].refs?.sha?.slice(0, 7), "a3f9c1e");
+  assert.equal(metric(s, "prs").value, "3");
+  assert.equal(metric(s, "prs").sub, "2 awaiting review · 1 draft");
+  assert.ok(s.items.some((i) => i.id === "gh-pr-482"), "8-day-old PR is flagged");
+  assert.equal(metric(s, "runs").series?.length, 7);
+});
+
+test("GitHub: a malformed repository name is a readable error", async () => {
+  const snap = await runConnector(byId.github, { repo: "acme", token: "x" }, demoHttp(NOW), NOW);
+  assert.equal(snap.ok, false);
+  assert.match(snap.error!, /owner\/name/);
+});
+
+test("Vercel: production state, still-broken branches, and recovered failures", async () => {
+  const s = await run("vercel");
+  assert.equal(metric(s, "prod").value, "Ready");
+  assert.match(metric(s, "prod").sub!, /refactor pricing table/);
+  const titles = s.items.map((i) => i.title);
+  assert.ok(titles.includes("Preview build failed on feat/onboarding"));
+  assert.ok(!titles.some((t) => t.startsWith("Production deploy failed")), "old prod failure was followed by a good deploy");
+  assert.ok(titles.includes("Production deploy is live"));
+  assert.equal(metric(s, "failed").value, "2");
+});
+
+test("Sentry: regressions are bad, new issues warn, hourly series sums stats", async () => {
+  const s = await run("sentry");
+  assert.equal(metric(s, "regressed").value, "1");
+  assert.equal(metric(s, "unresolved").value, "23");
+  const reg = s.items.find((i) => i.id === "se-9001")!;
+  assert.equal(reg.tone, "bad");
+  assert.match(reg.title, /^Regressed: TypeError/);
+  assert.equal(s.items.find((i) => i.id === "se-9002")!.tone, "warn");
+  assert.equal(metric(s, "events").series?.length, 24);
+  assert.ok(metric(s, "events").series!.slice(-2).every((n) => n >= 104), "spike lands in the last two hours");
+});
+
+test("Sentry: rejects a non-https host", async () => {
+  const snap = await runConnector(byId.sentry, { ...DEMO_CONFIG.sentry, host: "http://evil.example" }, demoHttp(NOW), NOW);
+  assert.equal(snap.ok, false);
+  assert.match(snap.error!, /https/);
+});
+
+test("Stripe: MRR normalises yearly and multi-seat prices", async () => {
+  const s = await run("stripe");
+  // 30 × $29 + 8 × $290/12 + 2 × 3 × $99 = $870 + $193.33 + $594 = $1,657.33
+  assert.equal(metric(s, "mrr").value, "$1,657");
+  assert.equal(s.badge, "test mode");
+  assert.equal(metric(s, "failed").value, "12");
+  assert.equal(metric(s, "failed").tone, "bad");
+  const item = s.items[0];
+  assert.match(item.title, /^12 failed payments/);
+  assert.match(item.detail!, /card_declined ×8/);
+});
+
+test("Stripe: monthlyAmount handles intervals, counts and metered prices", () => {
+  const p = (unit_amount: number, interval: string, interval_count = 1, usage_type = "licensed") => ({
+    price: { unit_amount, recurring: { interval, interval_count, usage_type } },
+  });
+  assert.equal(monthlyAmount({ ...p(1200, "year"), quantity: 1 }), 100);
+  assert.equal(monthlyAmount({ ...p(3000, "month", 3), quantity: 2 }), 2000);
+  assert.equal(Math.round(monthlyAmount({ ...p(100, "week"), quantity: 1 })), Math.round((100 * 52) / 12));
+  assert.equal(monthlyAmount({ ...p(500, "month", 1, "metered"), quantity: 1 }), 0);
+  assert.equal(monthlyAmount({ price: { unit_amount: 500 } }), 0, "one-off prices aren't recurring revenue");
+});
+
+test("PostHog: flags the key event drop and ignores today's partial day", async () => {
+  const s = await run("posthog");
+  const key = s.items.find((i) => i.id.startsWith("ph-key"));
+  assert.ok(key, "drop detected");
+  assert.match(key!.title, /^checkout_completed down \d+% yesterday$/);
+  assert.equal(key!.tone, "bad");
+  assert.equal(metric(s, "dau").series?.length, 13, "today excluded from series");
+  assert.ok(!s.items.some((i) => i.id.startsWith("ph-views")), "pageviews are steady");
+});
+
+test("PostHog: a slow weekly decline still alerts when no single day crashes", async () => {
+  const days: [string, number, number, number][] = [];
+  for (let d = 13; d >= 0; d--) {
+    const day = new Date(NOW - d * DAY).toISOString().slice(0, 10);
+    days.push([day, 1000, 5000, d >= 8 ? 50 : 32]); // steady 50/day, then steady 32/day
+  }
+  const http = async () => ({ results: days });
+  const snap = await runConnector(byId.posthog, DEMO_CONFIG.posthog, http, NOW);
+  const key = snap.items.find((i) => i.id.startsWith("ph-key"));
+  assert.match(key!.title, /week over week$/);
+});
+
+test("PostHog: without a key event there is no key metric", async () => {
+  const s = await run("posthog", { ...DEMO_CONFIG.posthog, keyEvent: "" });
+  assert.equal(s.metrics.length, 2);
+});
+
+test("Inbox: bad before warn before info, newest first within a tone, old items dropped", async () => {
+  const snaps = await Promise.all((Object.keys(DEMO_CONFIG) as (keyof typeof DEMO_CONFIG)[]).map((id) => run(id)));
+  snaps[0].items.push({ id: "old", service: "github", tone: "bad", title: "ancient", at: NOW - 8 * DAY });
+  const inbox = mergeInbox(snaps, NOW);
+  const rank = { bad: 0, warn: 1, info: 2, ok: 3, neutral: 4 };
+  for (let i = 1; i < inbox.length; i++) {
+    const a = inbox[i - 1];
+    const b = inbox[i];
+    assert.ok(rank[a.tone] < rank[b.tone] || (a.tone === b.tone && a.at >= b.at), `${a.title} before ${b.title}`);
+  }
+  assert.ok(!inbox.some((i) => i.id === "old"));
+  assert.equal(inbox[0].tone, "bad");
+});
+
+test("dailyBuckets puts timestamps on the right UTC day", () => {
+  const b = dailyBuckets([NOW, NOW - DAY, NOW - DAY - 1, NOW - 6 * DAY, NOW - 7 * DAY], NOW, 7);
+  assert.deepEqual(b, [1, 0, 0, 0, 0, 2, 1]);
+});
+
+test("Credentials: masked secrets keep the saved token, required fields are enforced, file is private", () => {
+  const gh = byId.github;
+  assert.match(config.resolveValues(gh, { repo: "a/b" }).error!, /Access token is required/);
+  config.saveConfig("github", { repo: "a/b", token: "github_pat_SECRET1234" });
+  const mode = fs.statSync(path.join(tmp, "connections.json")).mode & 0o777;
+  assert.equal(mode, 0o600);
+
+  const v = config.view(gh);
+  assert.equal(v.values.token, "••••1234");
+  assert.ok(!JSON.stringify(v).includes("SECRET"), "view never exposes the token");
+
+  const kept = config.resolveValues(gh, { repo: "a/c", token: v.values.token });
+  assert.equal(kept.values!.token, "github_pat_SECRET1234");
+  const replaced = config.resolveValues(gh, { repo: "a/c", token: "new_token" });
+  assert.equal(replaced.values!.token, "new_token");
+
+  const sentryDefaults = config.resolveValues(byId.sentry, { org: "o", project: "p", token: "t" });
+  assert.equal(sentryDefaults.values!.host, "https://sentry.io");
+
+  config.deleteConfig("github");
+  assert.equal(config.view(gh).configured, false);
+});

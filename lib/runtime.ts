@@ -1,0 +1,146 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+import readline from "node:readline";
+import { randomBytes } from "node:crypto";
+import { ADAPTERS } from "./agents";
+import { configFor } from "./board/service";
+import { APPROVAL_TOOL, writeMcpConfig } from "./fix/mcp";
+import { pendingCount } from "./pending";
+import { appendEvent, getThread, patchThread } from "./store";
+import type { NewEvent, Thread, ThreadEvent, ThreadView } from "./types";
+
+const g = globalThis as unknown as { __pbBus?: EventEmitter; __pbProcs?: Map<string, ChildProcess> };
+
+/** `event:<id>` carries a ThreadEvent, `thread:<id>` carries the updated ThreadView. */
+export const bus = (g.__pbBus ??= new EventEmitter().setMaxListeners(0));
+const procs = (g.__pbProcs ??= new Map());
+
+export function isRunning(id: string) {
+  return procs.has(id);
+}
+
+export function view(t: Thread): ThreadView {
+  const { mcpToken: _secret, ...rest } = t; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return { ...rest, running: isRunning(t.id), waiting: pendingCount(t.id) };
+}
+
+export function record(id: string, e: NewEvent): ThreadEvent {
+  const full = appendEvent(id, e);
+  bus.emit(`event:${id}`, full);
+  return full;
+}
+
+export function update(id: string, patch: Partial<Thread>) {
+  const t = patchThread(id, patch);
+  if (t) bus.emit(`thread:${id}`, view(t));
+  return t;
+}
+
+export class BusyError extends Error {}
+
+/**
+ * Runs one agent turn in the thread's worktree. Follow-ups resume the agent's own session.
+ * `origin` is this server's own URL, which the agent uses to reach the approval tool.
+ */
+export function runTurn(thread: Thread, prompt: string, origin: string) {
+  if (procs.has(thread.id)) throw new BusyError("The agent is still working on this thread.");
+  const adapter = ADAPTERS[thread.agent];
+  const id = thread.id;
+
+  if (thread.permission === "ask" && !thread.mcpToken) {
+    thread = update(id, { mcpToken: randomBytes(24).toString("hex") }) ?? thread;
+  }
+  const mcpConfigPath = adapter.id === "claude" ? writeMcpConfig(thread, origin, configFor) : undefined;
+
+  record(id, { kind: "user", text: prompt });
+  update(id, { status: "running" });
+
+  const args = adapter.args({
+    prompt,
+    sessionId: thread.sessionId,
+    permission: thread.permission,
+    mcpConfigPath,
+    approvalTool: thread.permission === "ask" ? APPROVAL_TOOL : undefined,
+  });
+  const child = spawn(adapter.bin, args, {
+    cwd: thread.worktreePath,
+    // Approvals can take a while: give MCP tool calls an hour before the agent gives up waiting.
+    env: { ...process.env, MCP_TOOL_TIMEOUT: "3600000" },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  procs.set(id, child);
+
+  let finished = false;
+  let stderr = "";
+  const finish = (fn: () => void) => {
+    if (finished) return;
+    finished = true;
+    procs.delete(id);
+    bus.emit("turn-end", id);
+    fn();
+  };
+
+  child.stdin?.on("error", () => {}); // the process may exit before reading stdin
+  child.stdin?.end(prompt);
+
+  readline.createInterface({ input: child.stdout! }).on("line", (line) => {
+    if (!line.trim()) return;
+    adapter.parse(
+      line,
+      (e) => {
+        if (e.kind === "result" && e.costUsd) {
+          // Claude Code reports the session's running total, and a resumed session keeps counting.
+          // Store the total on the thread and show this turn's share on the event.
+          const before = getThread(id)?.costUsd ?? 0;
+          const total = adapter.costIsCumulative ? Math.max(before, e.costUsd) : before + e.costUsd;
+          record(id, { ...e, costUsd: total - before });
+          update(id, { costUsd: total });
+          return;
+        }
+        record(id, e);
+      },
+      (sessionId) => {
+        if (getThread(id)?.sessionId !== sessionId) update(id, { sessionId });
+      },
+    );
+  });
+
+  child.stderr?.on("data", (d: Buffer) => {
+    stderr = (stderr + d.toString()).slice(-8000);
+  });
+
+  child.on("error", (err) =>
+    finish(() => {
+      record(id, { kind: "error", text: `Couldn't start ${adapter.label} (${adapter.bin}): ${err.message}` });
+      update(id, { status: "error" });
+    }),
+  );
+
+  child.on("close", (code) =>
+    finish(() => {
+      if (getThread(id)?.status === "stopped") {
+        record(id, { kind: "status", text: "Stopped by you" });
+        bus.emit(`thread:${id}`, view(getThread(id)!));
+      } else if (code === 0) {
+        update(id, { status: "idle" });
+      } else {
+        record(id, {
+          kind: "error",
+          text: `${adapter.label} exited with code ${code}.${stderr.trim() ? `\n${stderr.trim()}` : ""}`,
+        });
+        update(id, { status: "error" });
+      }
+    }),
+  );
+}
+
+export function stopTurn(id: string): boolean {
+  const p = procs.get(id);
+  if (!p) return false;
+  update(id, { status: "stopped" });
+  p.kill("SIGTERM");
+  setTimeout(() => {
+    if (procs.get(id) === p) p.kill("SIGKILL");
+  }, 3000);
+  return true;
+}

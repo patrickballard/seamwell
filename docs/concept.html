@@ -1,0 +1,516 @@
+<title>Patchbay</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a working cockpit up top (rail · inbox · agent thread), then the feasibility write-up below in a single reading column. */
+:root{
+  --bg:#eceef2; --panel:#ffffff; --panel-2:#f5f6f8; --line:#d6dae2; --fg:#151922; --muted:#5a6372;
+  --accent:#a86a0c; --accent-ink:#ffffff; --accent-soft:#f5e5c7;
+  --ok:#1d8148; --warn:#a96d12; --bad:#bf342c; --info:#2c66c7; --code:#eef1f5;
+  --f-display:"Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --f-body:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono:"IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0e1117; --panel:#161a22; --panel-2:#1b2029; --line:#2a303c; --fg:#e6e9ef; --muted:#939cab;
+  --accent:#efb04a; --accent-ink:#1b1407; --accent-soft:#3a2c12;
+  --ok:#4cc27e; --warn:#e2a63c; --bad:#f0645b; --info:#72a5ff; --code:#10141b; color-scheme:dark; } }
+:root[data-theme="dark"]{
+  --bg:#0e1117; --panel:#161a22; --panel-2:#1b2029; --line:#2a303c; --fg:#e6e9ef; --muted:#939cab;
+  --accent:#efb04a; --accent-ink:#1b1407; --accent-soft:#3a2c12;
+  --ok:#4cc27e; --warn:#e2a63c; --bad:#f0645b; --info:#72a5ff; --code:#10141b; color-scheme:dark; }
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.55;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));padding-block:28px 64px}
+.wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:56px}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0;line-height:1.1}
+h1{font-size:clamp(2.4rem,5vw,3.6rem);font-weight:700;letter-spacing:-.02em}
+h2{font-size:1.75rem;font-weight:700;letter-spacing:-.01em}
+h3{font-size:1.1rem;font-weight:700}
+p{margin:0}
+.mono{font-family:var(--f-mono)}
+.eyebrow{font-family:var(--f-mono);font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+a{color:var(--info)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:32px;align-items:end}
+.hero .lede{font-size:1.15rem;max-width:58ch;color:var(--muted);margin-top:14px}
+.hero .lede b{color:var(--fg);font-weight:600}
+.verdict{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+.verdict .big{font-family:var(--f-display);font-size:1.5rem;font-weight:700}
+.verdict .big span{color:var(--ok)}
+.counts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.counts div{display:flex;flex-direction:column}
+.counts b{font-family:var(--f-display);font-size:1.6rem;font-variant-numeric:tabular-nums}
+.counts small{color:var(--muted);font-size:.8rem;line-height:1.3}
+
+/* cockpit */
+.cockpit-wrap{display:flex;flex-direction:column;gap:12px}
+.cockpit-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.example{font-family:var(--f-mono);font-size:.72rem;padding:3px 8px;border-radius:99px;border:1px dashed var(--line);color:var(--muted)}
+.cockpit{border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden;box-shadow:0 20px 50px -30px rgba(0,0,0,.35)}
+.topbar{display:flex;align-items:center;gap:16px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel-2);flex-wrap:wrap;font-size:.85rem}
+.topbar .brand{font-family:var(--f-display);font-weight:700;font-size:1rem;display:flex;align-items:center;gap:8px}
+.jack{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.topbar .crumb{font-family:var(--f-mono);color:var(--muted)}
+.topbar .spacer{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;font-family:var(--f-mono);font-size:.75rem;padding:2px 8px;border-radius:99px;border:1px solid var(--line);background:var(--panel);white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+.dot.ok{background:var(--ok)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)} .dot.info{background:var(--info)}
+
+.cockpit-body{display:grid;grid-template-columns:210px minmax(0,1fr) minmax(0,400px);min-height:620px}
+.rail{border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:14px;background:var(--panel-2)}
+.rail-group{display:flex;flex-direction:column;gap:2px}
+.rail-group .eyebrow{padding:0 8px 4px;font-size:.66rem}
+.svc{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;font-size:.85rem;border:0;background:none;color:var(--fg);text-align:left;font-family:inherit;cursor:pointer;width:100%}
+.svc:hover{background:var(--panel)}
+.svc.on{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
+.mono-chip{width:20px;height:20px;border-radius:5px;display:grid;place-items:center;font-family:var(--f-mono);font-size:.62rem;font-weight:500;background:var(--code);border:1px solid var(--line);color:var(--muted);flex:none}
+.svc .n{margin-left:auto;font-family:var(--f-mono);font-size:.72rem;color:var(--muted)}
+
+.center{display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--line)}
+.tabs{display:flex;gap:4px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.tab{border:0;background:none;font-family:var(--f-body);font-size:.85rem;padding:6px 10px;border-radius:6px;color:var(--muted);cursor:pointer;font-weight:500}
+.tab[aria-selected="true"]{background:var(--panel-2);color:var(--fg);box-shadow:inset 0 0 0 1px var(--line)}
+.feed{display:flex;flex-direction:column;overflow:auto}
+.ev{display:grid;grid-template-columns:4px 28px minmax(0,1fr) auto;gap:10px;align-items:start;padding:12px 14px 12px 0;border-bottom:1px solid var(--line);cursor:pointer;background:none;border-left:0;border-right:0;border-top:0;text-align:left;font-family:inherit;color:inherit;width:100%}
+.ev:hover{background:var(--panel-2)}
+.ev.sel{background:var(--accent-soft)}
+.ev .stripe{align-self:stretch;border-radius:0 3px 3px 0;background:transparent}
+.ev .stripe.bad{background:var(--bad)} .ev .stripe.warn{background:var(--warn)} .ev .stripe.ok{background:var(--ok)} .ev .stripe.info{background:var(--info)}
+.ev .t{font-weight:600;font-size:.9rem;line-height:1.35}
+.ev .s{color:var(--muted);font-size:.8rem;margin-top:2px}
+.ev .when{font-family:var(--f-mono);font-size:.72rem;color:var(--muted);white-space:nowrap}
+.ev .linked{display:inline-flex;gap:4px;margin-top:6px;flex-wrap:wrap}
+.tag{font-family:var(--f-mono);font-size:.68rem;padding:1px 6px;border-radius:4px;background:var(--code);border:1px solid var(--line);color:var(--muted)}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;padding:12px;overflow:auto}
+.tile{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;background:var(--panel)}
+.tile .hd{display:flex;align-items:center;gap:6px;font-size:.75rem;color:var(--muted)}
+.tile .v{font-family:var(--f-display);font-size:1.35rem;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .d{font-family:var(--f-mono);font-size:.72rem}
+.up{color:var(--ok)} .down{color:var(--bad)}
+.tile svg{width:100%;height:34px;display:block}
+
+.thread{display:flex;flex-direction:column;min-width:0;background:var(--panel)}
+.thread-hd{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.thread-hd .t{font-weight:600;font-size:.95rem;line-height:1.35}
+.thread-body{padding:12px 14px;display:flex;flex-direction:column;gap:12px;overflow:auto;flex:1}
+.ctx{display:flex;flex-direction:column;gap:6px}
+.ctx-row{display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;font-size:.82rem;align-items:start}
+.ctx-row .mono-chip{width:22px;height:22px}
+pre{margin:0;font-family:var(--f-mono);font-size:.74rem;line-height:1.5;background:var(--code);border:1px solid var(--line);border-radius:6px;padding:8px 10px;overflow-x:auto;white-space:pre}
+.add{color:var(--ok)} .del{color:var(--bad)}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.btn{font-family:var(--f-body);font-size:.85rem;font-weight:600;border-radius:7px;padding:8px 12px;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);cursor:pointer}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn:disabled{opacity:.5;cursor:default}
+.steps{display:flex;flex-direction:column;gap:0;list-style:none;margin:0;padding:0}
+.step{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;padding-bottom:12px;position:relative;font-size:.83rem}
+.step::before{content:"";position:absolute;left:8px;top:16px;bottom:0;width:1px;background:var(--line)}
+.step:last-child::before{display:none}
+.step .b{width:17px;height:17px;border-radius:50%;border:2px solid var(--line);background:var(--panel);margin-top:2px}
+.step.done .b{background:var(--ok);border-color:var(--ok)}
+.step.gate .b{background:var(--warn);border-color:var(--warn)}
+.step.run .b{border-color:var(--accent);animation:pulse 1s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 4px var(--accent-soft)}}
+.step .tool{font-family:var(--f-mono);font-size:.72rem;color:var(--muted)}
+.step pre{margin-top:6px}
+.gatebox{border:1px solid var(--warn);border-radius:7px;padding:8px 10px;margin-top:6px;display:flex;flex-direction:column;gap:8px;background:var(--panel-2)}
+.empty{color:var(--muted);font-size:.85rem;padding:28px 14px;text-align:center}
+
+/* reading sections */
+.section{display:flex;flex-direction:column;gap:18px}
+.section > p, .section .prose{max-width:68ch;color:var(--muted)}
+.section .prose b{color:var(--fg)}
+.loops{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.loop{background:var(--panel);padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+.loop .chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-family:var(--f-mono);font-size:.72rem;color:var(--muted)}
+.loop .chain .tag{color:var(--fg)}
+.loop p{color:var(--muted);font-size:.9rem}
+
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;min-width:860px;font-size:.84rem}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--f-mono);font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:500;background:var(--panel-2)}
+tr:last-child td{border-bottom:0}
+td.row{color:var(--muted);white-space:nowrap}
+td.svcname{font-weight:600;white-space:nowrap}
+.mcp{font-family:var(--f-mono);font-size:.7rem;padding:1px 6px;border-radius:4px;white-space:nowrap}
+.mcp.yes{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+.mcp.cmty{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
+.mcp.no{background:var(--code);color:var(--muted)}
+.note{font-size:.8rem;color:var(--muted);max-width:80ch}
+
+.arch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;align-items:stretch}
+.arch .box{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:14px;display:flex;flex-direction:column;gap:8px;position:relative}
+.arch .box + .box{margin-left:28px}
+.arch .box + .box::before{content:"→";position:absolute;left:-22px;top:50%;transform:translateY(-50%);color:var(--accent);font-family:var(--f-mono);font-size:1.1rem}
+.arch ul{margin:0;padding-left:16px;font-size:.83rem;color:var(--muted);display:flex;flex-direction:column;gap:3px}
+.arch .box.core{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.arch-foot{font-size:.85rem;color:var(--muted);max-width:80ch}
+
+.phases{display:flex;flex-direction:column;border-left:2px solid var(--line);margin-left:8px}
+.phase{display:grid;grid-template-columns:110px minmax(0,1fr);gap:18px;padding:0 0 22px 22px;position:relative}
+.phase::before{content:"";position:absolute;left:-7px;top:6px;width:12px;height:12px;border-radius:50%;background:var(--panel);border:2px solid var(--accent)}
+.phase .when{font-family:var(--f-mono);font-size:.78rem;color:var(--muted);padding-top:2px}
+.phase p{color:var(--muted);font-size:.9rem;margin-top:4px;max-width:66ch}
+
+.risks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 28px}
+.risk{display:flex;flex-direction:column;gap:4px;padding-top:12px;border-top:1px solid var(--line)}
+.risk p{color:var(--muted);font-size:.9rem}
+.sources{font-size:.8rem;color:var(--muted)}
+
+@media (max-width:1040px){
+  .cockpit-body{grid-template-columns:minmax(0,1fr) minmax(0,380px)}
+  .rail{grid-column:1/-1;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);gap:6px}
+  .rail-group{flex-direction:row;align-items:center}
+  .rail-group .eyebrow{display:none}
+  .svc{width:auto;white-space:nowrap}
+  .svc .n{display:none}
+  .arch{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+  .arch .box + .box{margin-left:0}
+  .arch .box + .box::before{display:none}
+}
+@media (max-width:760px){
+  .hero{grid-template-columns:1fr}
+  .cockpit-body{grid-template-columns:minmax(0,1fr)}
+  .center{border-right:0;border-bottom:1px solid var(--line);max-height:520px}
+  .loops,.risks{grid-template-columns:1fr}
+  .arch{grid-template-columns:1fr}
+  .phase{grid-template-columns:1fr;gap:2px}
+  .topbar .hide-sm{display:none}
+}
+@media (prefers-reduced-motion:reduce){ .step.run .b{animation:none} }
+</style>
+
+<div class="wrap">
+
+<header class="hero">
+  <div>
+    <div class="eyebrow">Concept · built from your 14-row stack</div>
+    <h1>Patchbay</h1>
+    <p class="lede">T3 Code puts a clean window in front of Claude Code and Codex. Patchbay keeps that and plugs <b>every service in your stack into the same window</b>, so a Sentry error, a failed Stripe payment or a slow query can be handed straight to a coding agent that already has the context, the tools and a safe sandbox to work in.</p>
+  </div>
+  <aside class="verdict" aria-label="Feasibility verdict">
+    <div class="eyebrow">Is it buildable?</div>
+    <div class="big"><span>Yes.</span> Nothing here needs a partner deal.</div>
+    <div class="counts">
+      <div><b>14/14</b><small>services have a public API</small></div>
+      <div><b>9</b><small>ship an official MCP server, 2 more to verify</small></div>
+      <div><b>2</b><small>agent CLIs with a headless protocol</small></div>
+    </div>
+  </aside>
+</header>
+
+<section class="cockpit-wrap" aria-labelledby="proto-h">
+  <div class="cockpit-head">
+    <div>
+      <h2 id="proto-h">Try the cockpit</h2>
+      <p class="note" style="margin-top:6px">Pick an item in the inbox, then hand it to an agent. Switch to Stack for the tile view.</p>
+    </div>
+    <span class="example">Example data · nothing is connected</span>
+  </div>
+
+  <div class="cockpit">
+    <div class="topbar">
+      <span class="brand"><span class="jack" aria-hidden="true"></span>Patchbay</span>
+      <span class="crumb">acme-saas / main</span>
+      <span class="spacer"></span>
+      <span class="pill"><span class="dot ok"></span>Vercel prod · Ready</span>
+      <span class="pill hide-sm"><span class="dot bad"></span>Sentry · 1 regression</span>
+      <span class="pill hide-sm"><span class="dot info"></span>AI spend today · $4.12</span>
+    </div>
+    <div class="cockpit-body">
+      <nav class="rail" id="rail" aria-label="Services"></nav>
+      <div class="center">
+        <div class="tabs" role="tablist">
+          <button class="tab" role="tab" id="tab-inbox" aria-selected="true">Inbox</button>
+          <button class="tab" role="tab" id="tab-stack" aria-selected="false">Stack</button>
+        </div>
+        <div class="feed" id="feed" role="tabpanel" aria-labelledby="tab-inbox"></div>
+        <div class="tiles" id="tiles" role="tabpanel" aria-labelledby="tab-stack" hidden></div>
+      </div>
+      <aside class="thread" id="thread" aria-live="polite"></aside>
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="why-h">
+  <div class="eyebrow">The interesting part</div>
+  <h2 id="why-h">One connection, two jobs</h2>
+  <p class="prose">A dashboard of 14 tiles on its own is just a nicer bookmarks bar. The useful trick is that <b>each connection you add does two jobs</b>: it fills a tile for you, and it becomes a tool the agent can call (mostly through the vendor's own MCP server). Once both live in one process, the app can join signals across services and turn them into agent threads with the evidence already attached. These are the loops that become possible:</p>
+  <div class="loops">
+    <div class="loop">
+      <h3>Error to merged fix</h3>
+      <div class="chain"><span class="tag">Sentry regression</span>→<span class="tag">suspect commit</span>→<span class="tag">agent in worktree</span>→<span class="tag">PR</span>→<span class="tag">Vercel preview</span>→<span class="tag">Sentry watch</span></div>
+      <p>The release tag on the Sentry issue points at the commit. The agent gets the stack trace, the diff that caused it and a preview to prove the fix. This is the loop the cockpit above plays out.</p>
+    </div>
+    <div class="loop">
+      <h3>Revenue alarm</h3>
+      <div class="chain"><span class="tag">Stripe failures</span>+<span class="tag">PostHog funnel drop</span>→<span class="tag">agent reproduces in test mode</span></div>
+      <p>Two weak signals become one strong one when they happen in the same hour. The agent can replay the checkout on a preview with Stripe test keys, never live ones.</p>
+    </div>
+    <div class="loop">
+      <h3>Search slide</h3>
+      <div class="chain"><span class="tag">Search Console: /pricing −18%</span>→<span class="tag">Lighthouse + metadata audit</span>→<span class="tag">PR</span></div>
+      <p>Weekly job: pages losing impressions get a thread that checks titles, canonical tags, Core Web Vitals and what changed in the last deploy.</p>
+    </div>
+    <div class="loop">
+      <h3>A sandbox per thread</h3>
+      <div class="chain"><span class="tag">git worktree</span>+<span class="tag">Supabase branch</span>+<span class="tag">Vercel preview</span>+<span class="tag">Stripe test mode</span></div>
+      <p>Each agent thread gets its own code, its own database branch and its own URL. Agents can run migrations and break things without touching production. This is the part no single vendor dashboard can give you.</p>
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="map-h">
+  <div class="eyebrow">Integration map</div>
+  <h2 id="map-h">What each row of your stack contributes</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Row</th><th>Service</th><th>On the board</th><th>What the agent can do</th><th>Hook-in</th><th>MCP</th></tr></thead>
+      <tbody id="maprows"></tbody>
+    </table>
+  </div>
+  <p class="note">MCP status is from vendor directories and my own knowledge as of late 2026. Confirm Railway's and Resend's servers against their docs before relying on them. "Gated" means the agent can propose the action but a person approves it in the UI.</p>
+</section>
+
+<section class="section" aria-labelledby="arch-h">
+  <div class="eyebrow">Architecture</div>
+  <h2 id="arch-h">Local-first, the same shape as T3 Code</h2>
+  <div class="arch">
+    <div class="box">
+      <h3>Connectors</h3>
+      <ul><li>One per service, API token or OAuth</li><li>Webhooks where offered, polling otherwise</li><li>Normalise everything to events</li></ul>
+    </div>
+    <div class="box">
+      <h3>Event store</h3>
+      <ul><li>SQLite on your machine</li><li>Correlates by commit SHA, release, user and time window</li><li>Feeds tiles and the inbox</li></ul>
+    </div>
+    <div class="box core">
+      <h3>Agent runtime</h3>
+      <ul><li>Spawns your installed <span class="mono">claude</span> or <span class="mono">codex</span></li><li>Claude Agent SDK / <span class="mono">codex app-server</span> streams</li><li>One git worktree per thread</li></ul>
+    </div>
+    <div class="box">
+      <h3>MCP gateway</h3>
+      <ul><li>Mounts only the servers a thread needs</li><li>Read-only by default</li><li>Write calls pause for approval</li></ul>
+    </div>
+  </div>
+  <p class="arch-foot">The UI is a Next.js app talking to a small local Node server over WebSocket, packaged with Electron or Tauri for desktop. Credentials stay in the OS keychain. Railway can host an optional relay that receives webhooks while your laptop is asleep and replays them when the app reconnects.</p>
+</section>
+
+<section class="section" aria-labelledby="plan-h">
+  <div class="eyebrow">Build order</div>
+  <h2 id="plan-h">How I'd build it</h2>
+  <div class="phases">
+    <div class="phase"><div class="when">Weeks 1–2</div><div><h3>The harness</h3><p>Threads, worktrees, streamed tool calls, diff viewer, Claude Code and Codex side by side. This is T3 Code's core. Forking it is the fastest start if its license suits you; building on the Claude Agent SDK and <span class="mono">codex app-server</span> directly is about two weeks of work.</p></div></div>
+    <div class="phase"><div class="when">Week 3</div><div><h3>Read-only board</h3><p>Five connectors carry most of the value: GitHub, Vercel, Sentry, Stripe and PostHog. Tiles and the inbox only, with no agent wiring yet.</p></div></div>
+    <div class="phase"><div class="when">Week 4</div><div><h3>Hand to agent</h3><p>The "Fix with…" button: build the context pack from correlated events and mount the matching MCP servers. Add the approval gate for any write call.</p></div></div>
+    <div class="phase"><div class="when">Weeks 5–6</div><div><h3>Sandbox per thread</h3><p>Supabase branching, Vercel preview URL capture, Stripe test-mode keys and Prisma migrations run in the worktree. Show the preview inline next to the thread.</p></div></div>
+    <div class="phase"><div class="when">Later</div><div><h3>Triggers</h3><p>Rules such as "a new Sentry regression in checkout drafts a thread." Drafted, not run, until you trust it. Then the long tail: Railway, Resend, Search Console and AI spend per thread.</p></div></div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="risk-h">
+  <div class="eyebrow">Where it gets hard</div>
+  <h2 id="risk-h">Risks to plan for</h2>
+  <div class="risks">
+    <div class="risk"><h3>14 sets of keys in one app</h3><p>That makes it a juicy target. Keep it local-first, store secrets in the keychain, ask for read-only scopes first, and never give an agent live Stripe write access without a click from you.</p></div>
+    <div class="risk"><h3>Agent login terms</h3><p>Don't lift Claude subscription tokens into your own app. Launch the user's installed CLI the way T3 Code does, or use API keys with the Agent SDK. Check Anthropic's and OpenAI's current terms before you ship it to other people.</p></div>
+    <div class="risk"><h3>Tool overload</h3><p>Mounting a dozen MCP servers at once floods the agent's context with tool definitions and makes it worse at picking tools. Let the trigger decide which three or four a thread gets.</p></div>
+    <div class="risk"><h3>The vendors are moving in</h3><p>Sentry, Vercel and Supabase each ship their own AI fixers. Your edge is the cross-service join and the per-thread sandbox, which none of them can build alone. Lead with that, not with the tiles.</p></div>
+  </div>
+</section>
+
+<p class="sources">Sources: <a href="https://betterstack.com/community/guides/ai/t3-code/">Better Stack guide to T3 Code</a> · <a href="https://www.speakeasy.com/product/mcp-platform/catalog">Speakeasy MCP catalog</a> · <a href="https://mcpservers.org/servers/supabase-mcp-server">Supabase MCP listing</a> · <a href="https://www.descope.com/blog/post/best-mcp-servers-developers">Descope MCP roundup</a></p>
+
+</div>
+
+<script>
+(function(){
+const SVC = {
+  gh:{n:"GitHub",c:"GH"}, nx:{n:"Next.js",c:"NX"}, vc:{n:"Vercel",c:"VC"}, rw:{n:"Railway",c:"RW"},
+  sb:{n:"Supabase",c:"SB"}, pr:{n:"Prisma",c:"PR"}, au:{n:"Auth",c:"AU"}, st:{n:"Stripe",c:"ST"},
+  ph:{n:"PostHog",c:"PH"}, rs:{n:"Resend",c:"RS"}, gs:{n:"Search Console",c:"SC"}, se:{n:"Sentry",c:"SE"},
+  cc:{n:"Claude Code",c:"CC"}, cx:{n:"Codex",c:"CX"}, ai:{n:"AI spend",c:"$"}
+};
+const GROUPS = [
+  ["Ship",["gh","vc","rw"]],["Data",["sb","pr","au"]],["Money",["st"]],
+  ["Users",["ph","rs","gs"]],["Health",["se"]],["Agents",["cc","cx","ai"]]
+];
+const COUNTS = {se:2,st:1,ph:1,gs:1,sb:1,vc:1,cc:1};
+
+const EVENTS = [
+  {id:"e1",svc:"se",sev:"bad",when:"4m",t:"TypeError: Cannot read properties of undefined (reading 'priceId')",
+   s:"app/api/checkout/route.ts · 214 events · 38 users · first seen after release a3f9c1",
+   linked:["vc","st","ph","gh"], fixable:true},
+  {id:"e2",svc:"st",sev:"bad",when:"9m",t:"12 checkout sessions failed in the last hour",
+   s:"All on /api/checkout · usual rate is 0–1 an hour", linked:["se"], fixable:true},
+  {id:"e3",svc:"ph",sev:"warn",when:"15m",t:"Checkout conversion down 41% against the 7-day average",
+   s:"pricing → checkout_started → paid", linked:["se","st"], fixable:true},
+  {id:"e4",svc:"vc",sev:"info",when:"2h",t:"Production deploy Ready · a3f9c1 \"refactor pricing table\"",
+   s:"dpl_8fk2 · build 48s · by you", linked:["gh"]},
+  {id:"e5",svc:"sb",sev:"warn",when:"3h",t:"3 queries over 500 ms on subscriptions",
+   s:"Missing index on subscriptions(user_id, status)", linked:["pr"], fixable:true},
+  {id:"e6",svc:"gs",sev:"warn",when:"1d",t:"/pricing impressions down 18% week over week",
+   s:"Top query \"acme pricing\" moved from position 3.1 to 5.4", linked:[], fixable:true},
+  {id:"e7",svc:"rs",sev:"ok",when:"1d",t:"Transactional email healthy",
+   s:"4,812 delivered · 0.4% bounce · domain verified", linked:[]}
+];
+
+const STEPS = [
+  {tool:"git worktree add ../acme-fix-checkout -b fix/checkout-priceid", t:"Created a worktree and a Supabase branch <b>fix-checkout-priceid</b>"},
+  {tool:"sentry.get_issue_details · github.get_commit a3f9c1", t:"Read the stack trace and the commit Sentry flagged as suspect"},
+  {tool:"read app/api/checkout/route.ts · lib/pricing.ts", t:"Found it: the refactor renamed <span class='mono'>priceId</span> to <span class='mono'>stripePriceId</span> in the pricing table, but the checkout route still reads the old key",
+   pre:"<span class='del'>-  const { priceId } = PLANS[plan]</span>\n<span class='add'>+  const { stripePriceId } = PLANS[plan]</span>\n<span class='add'>+  if (!stripePriceId) return badRequest(`Unknown plan ${plan}`)</span>\n   const session = await stripe.checkout.sessions.create({\n<span class='del'>-    line_items: [{ price: priceId, quantity: 1 }],</span>\n<span class='add'>+    line_items: [{ price: stripePriceId, quantity: 1 }],</span>"},
+  {tool:"pnpm test checkout", t:"Added a regression test. 15 passed, 0 failed"},
+  {tool:"stripe.create_refund (live mode)", gate:true, t:"Wanted to refund the 12 customers whose checkout failed"},
+  {tool:"github.create_pull_request", t:"Opened <b>PR #482</b> Fix checkout after pricing refactor"},
+  {tool:"vercel.get_deployment", t:"Preview Ready at <span class='mono'>acme-git-fix-checkout-priceid.vercel.app</span>"},
+  {tool:"playwright · stripe test card 4242…", t:"Ran a test-mode checkout on the preview. Payment succeeded"},
+  {tool:"", t:"Waiting for your review. After merge, Patchbay watches the Sentry issue for 24 hours and reopens this thread if it comes back", final:true}
+];
+
+const TILES = [
+  ["st","MRR","$18,420","+3.2% mo","up"],["st","Failed payments 24h","14","+12","down"],
+  ["ph","Signups 7d","1,286","+8%","up"],["ph","Checkout conversion","3.1%","−41%","down"],
+  ["se","Unresolved issues","23","+2","down"],["vc","Deploys this week","19","p95 build 52s",""],
+  ["gh","Open PRs","6","2 need review",""],["sb","DB size","2.4 GB","+40 MB/wk",""],
+  ["au","Monthly active users","9,804","+5%","up"],["rs","Emails delivered 7d","4,812","0.4% bounce","up"],
+  ["gs","Search clicks 28d","22.1k","−6%","down"],["rw","Worker queue","0 waiting","3 services up","up"],
+  ["ai","AI spend 30d","$96.40","$61 Claude · $35 OpenAI",""],["pr","Migrations","In sync","last: add_trial_end","up"]
+];
+
+let selected = "e1", agent = "Claude Code", running = false, stepIdx = -1, gateState = null, timer = null;
+const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = s => document.querySelector(s);
+const chip = k => `<span class="mono-chip" title="${SVC[k].n}">${SVC[k].c}</span>`;
+
+function renderRail(){
+  $("#rail").innerHTML = GROUPS.map(([g,ks]) => `<div class="rail-group"><div class="eyebrow">${g}</div>${
+    ks.map(k=>`<button class="svc" data-k="${k}">${chip(k)}<span>${SVC[k].n}</span>${COUNTS[k]?`<span class="n">${COUNTS[k]}</span>`:""}</button>`).join("")}</div>`).join("");
+}
+function renderFeed(){
+  $("#feed").innerHTML = EVENTS.map(e=>`<button class="ev ${e.id===selected?"sel":""}" data-id="${e.id}">
+    <span class="stripe ${e.sev}"></span>${chip(e.svc)}
+    <span style="min-width:0"><span class="t" style="display:block">${e.t}</span><span class="s" style="display:block">${e.s}</span>
+    ${e.linked.length?`<span class="linked">${e.linked.map(k=>`<span class="tag">↔ ${SVC[k].n}</span>`).join("")}</span>`:""}</span>
+    <span class="when">${e.when}</span></button>`).join("");
+}
+function spark(seed, trend){
+  let x = seed*9301 % 233, pts=[];
+  for(let i=0;i<20;i++){ x=(x*9301+49297)%233280; const r=x/233280; pts.push(0.5+(r-0.5)*0.35+(trend==="up"?i*0.018:trend==="down"?(i>14?-0.25:0):0)); }
+  const max=Math.max(...pts), min=Math.min(...pts), w=160, h=34;
+  const xy=pts.map((p,i)=>[i*(w/19), h-3-((p-min)/(max-min||1))*(h-8)]);
+  const line=xy.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
+  const col = trend==="down"?"var(--bad)":trend==="up"?"var(--ok)":"var(--muted)";
+  const last=xy[xy.length-1];
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${line} L${w} ${h} L0 ${h} Z" fill="${col}" opacity=".12"/><path d="${line}" fill="none" stroke="${col}" stroke-width="1.5" vector-effect="non-scaling-stroke"/><circle cx="${last[0]}" cy="${last[1]}" r="2.5" fill="${col}"/></svg>`;
+}
+function renderTiles(){
+  $("#tiles").innerHTML = TILES.map((t,i)=>`<div class="tile"><div class="hd">${chip(t[0])}${t[1]}</div><div class="v">${t[2]}</div><div class="d ${t[4]}">${t[3]}</div>${spark(i+3,t[4])}</div>`).join("");
+}
+function ctxFor(e){
+  if(e.id==="e1") return `
+    <div class="eyebrow">Context the agent receives</div>
+    <div class="ctx">
+      <div class="ctx-row">${chip("se")}<div>Stack trace, 214 events, release <span class="mono">a3f9c1</span></div></div>
+      <div class="ctx-row">${chip("gh")}<div>Suspect commit "refactor pricing table", 3 files changed</div></div>
+      <div class="ctx-row">${chip("st")}<div>12 failed checkout sessions in the same window</div></div>
+      <div class="ctx-row">${chip("ph")}<div>Funnel drop at checkout_started → paid</div></div>
+    </div>
+    <pre>TypeError: Cannot read properties of undefined (reading 'priceId')
+  at POST (app/api/checkout/route.ts:18:29)
+  at async handler (next/dist/server/...)</pre>`;
+  return `<div class="eyebrow">Context the agent receives</div><div class="ctx">
+      <div class="ctx-row">${chip(e.svc)}<div>${e.s}</div></div>
+      ${e.linked.map(k=>`<div class="ctx-row">${chip(k)}<div>Correlated ${SVC[k].n} signal in the same window</div></div>`).join("")}</div>`;
+}
+function renderThread(){
+  const e = EVENTS.find(x=>x.id===selected);
+  const head = `<div class="thread-hd"><div class="eyebrow">${SVC[e.svc].n} · ${e.when} ago</div><div class="t">${e.t}</div></div>`;
+  let body = ctxFor(e);
+  if(!e.fixable){
+    body += `<p class="empty">Nothing to fix here. Healthy items stay in the inbox so you can see the whole stack at a glance.</p>`;
+  } else if(stepIdx<0){
+    body += `<div class="actions"><button class="btn primary" data-run="Claude Code">Fix with Claude Code</button><button class="btn" data-run="Codex">Fix with Codex</button></div>
+    <p class="note">${e.id==="e1"?"Plays out the full loop.":"This example plays the checkout fix loop, so pick the Sentry item for the matching context."} The agent gets its own worktree, a Supabase branch and these MCP servers: ${(e.linked.concat(e.svc)).slice(0,4).map(k=>SVC[k].n).join(", ")}.</p>`;
+  } else {
+    body += `<div class="eyebrow">${agent} · thread fix/checkout-priceid</div><ol class="steps">${
+      STEPS.slice(0,stepIdx+1).map((s,i)=>{
+        const isLast=i===stepIdx;
+        let cls = s.gate ? "gate" : (isLast && running ? "run" : "done");
+        if(s.gate && gateState) cls = "done";
+        let extra = "";
+        if(s.gate){
+          extra = gateState ? `<div class="tool">${gateState==="approve"?"Approved by you · 12 refunds created":"Skipped by you · noted in the PR description instead"}</div>`
+            : `<div class="gatebox"><div>Live-mode write. Agents can't do this without you.</div><div class="actions"><button class="btn primary" data-gate="approve">Approve 12 refunds</button><button class="btn" data-gate="skip">Skip</button></div></div>`;
+        }
+        if(s.final && !running) extra = `<div class="actions" style="margin-top:8px"><button class="btn primary" data-noop>Review PR #482</button><button class="btn" data-reset>Reset demo</button></div>`;
+        return `<li class="step ${cls}"><span class="b"></span><div>${s.tool?`<div class="tool">${s.tool}</div>`:""}<div>${s.t}</div>${s.pre?`<pre>${s.pre}</pre>`:""}${extra}</div></li>`;
+      }).join("")}</ol>`;
+  }
+  $("#thread").innerHTML = head + `<div class="thread-body">${body}</div>`;
+}
+function advance(){
+  if(stepIdx >= STEPS.length-1){ running=false; renderThread(); return; }
+  stepIdx++;
+  const s = STEPS[stepIdx];
+  if(s.gate && !gateState){ running=false; renderThread(); return; }
+  running = stepIdx < STEPS.length-1;
+  renderThread();
+  if(running) timer = setTimeout(advance, reduce?0:900);
+}
+function start(name){
+  agent=name; stepIdx=-1; gateState=null; running=true; clearTimeout(timer);
+  if(reduce){ while(stepIdx<STEPS.length-1){ stepIdx++; if(STEPS[stepIdx].gate) break; } running=false; renderThread(); return; }
+  advance();
+}
+
+document.addEventListener("click", ev=>{
+  const t = ev.target.closest("button"); if(!t) return;
+  if(t.dataset.id){ selected=t.dataset.id; clearTimeout(timer); stepIdx=-1; running=false; gateState=null; renderFeed(); renderThread(); }
+  else if(t.dataset.run){ selected="e1"; renderFeed(); start(t.dataset.run); }
+  else if(t.dataset.gate){ gateState=t.dataset.gate; running=true; renderThread();
+    if(reduce){ stepIdx=STEPS.length-1; running=false; renderThread(); } else timer=setTimeout(advance,600); }
+  else if(t.dataset.reset!==undefined){ stepIdx=-1; gateState=null; running=false; renderThread(); }
+  else if(t.dataset.k){
+    document.querySelectorAll(".svc").forEach(b=>b.classList.toggle("on", b===t));
+    const hit = EVENTS.find(e=>e.svc===t.dataset.k);
+    if(hit){ selected=hit.id; stepIdx=-1; gateState=null; running=false; clearTimeout(timer); showTab("inbox"); renderFeed(); renderThread(); }
+    else showTab("stack");
+  }
+  else if(t.id==="tab-inbox") showTab("inbox");
+  else if(t.id==="tab-stack") showTab("stack");
+});
+function showTab(which){
+  $("#tab-inbox").setAttribute("aria-selected", which==="inbox");
+  $("#tab-stack").setAttribute("aria-selected", which==="stack");
+  $("#feed").hidden = which!=="inbox"; $("#tiles").hidden = which!=="stack";
+}
+
+const MAP = [
+  ["Coding","Claude Code · Codex","Threads, diffs, cost per thread","Is the harness itself","Agent SDK or <span class='mono'>claude -p --output-format stream-json</span>; <span class='mono'>codex app-server</span>","n/a"],
+  ["Code home","GitHub","PRs, CI checks, branches","Open PRs, read checks, comment","REST / GraphQL + webhooks","yes"],
+  ["Framework","Next.js","Live preview per worktree, build errors","Read dev-server errors and routes","<span class='mono'>next dev</span> per worktree, devtools MCP","yes"],
+  ["Database","Supabase","Size, slow queries, advisor warnings","SQL and migrations on a branch","Management API","yes"],
+  ["ORM","Prisma","Schema diagram, migration drift","<span class='mono'>migrate dev</span> inside the worktree","Prisma CLI","yes"],
+  ["Logins","Supabase Auth","Signups, active users, failed logins","Look up a user (read-only)","Auth admin API, via Supabase MCP","yes"],
+  ["Hosting","Vercel","Deploys, preview URLs, runtime logs","Fetch build logs, get preview URL","REST API + webhooks","yes"],
+  ["Backend","Railway","Service health, deploys, logs","Read logs; redeploy is gated","GraphQL API","check"],
+  ["Payments","Stripe","MRR, failed payments, webhook errors","Test mode freely; live mode is gated","API + webhooks","yes"],
+  ["Emails","Resend","Delivered, bounced, domain status","Send a test email to you","REST API + webhooks","check"],
+  ["Analytics","PostHog","Funnels, trends, feature flags","HogQL queries; flag changes are gated","API","yes"],
+  ["Errors","Sentry","New issues, regressions, release health","Issue details, stack traces, resolve","API + webhooks","yes"],
+  ["Search","Search Console","Clicks, impressions, top queries","Query search analytics","Search Console API (Google OAuth)","no"],
+  ["AI models","OpenAI · Anthropic","Spend per day and per thread","Nothing; this row is for you","Usage and cost admin APIs","n/a"]
+];
+const badge = v => v==="yes"?`<span class="mcp yes">official</span>`:v==="check"?`<span class="mcp cmty">verify</span>`:v==="no"?`<span class="mcp no">none known</span>`:`<span class="mcp no">n/a</span>`;
+$("#maprows").innerHTML = MAP.map(r=>`<tr><td class="row">${r[0]}</td><td class="svcname">${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td><td>${badge(r[5])}</td></tr>`).join("");
+
+renderRail(); renderFeed(); renderTiles(); renderThread();
+})();
+</script>

@@ -1,0 +1,109 @@
+import fs from "node:fs";
+import path from "node:path";
+import { randomBytes, randomUUID } from "node:crypto";
+import { ADAPTERS, detectAgents, isAgentId } from "@/lib/agents";
+import { CONNECTORS, configFor } from "@/lib/board/service";
+import type { ServiceId } from "@/lib/board/types";
+import { createWorktree, repoRoot } from "@/lib/git";
+import { body, error, guard, json } from "@/lib/http";
+import { runTurn, view } from "@/lib/runtime";
+import { listThreads, putThread, WORKTREES_DIR } from "@/lib/store";
+import type { AgentId, PermissionMode, Thread } from "@/lib/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET(req: Request) {
+  return guard(req) ?? json(listThreads().map(view));
+}
+
+function slugify(text: string) {
+  return (
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 4)
+      .join("-")
+      .slice(0, 40) || "task"
+  );
+}
+
+export async function POST(req: Request) {
+  const blocked = guard(req);
+  if (blocked) return blocked;
+
+  const b = await body<{
+    repoPath: string;
+    agent: AgentId;
+    permission: PermissionMode;
+    prompt: string;
+    title: string;
+    mcp: ServiceId[];
+    source: { service: ServiceId; itemId: string; title: string };
+  }>(req);
+  const prompt = typeof b.prompt === "string" ? b.prompt.trim() : "";
+  const repoPath = typeof b.repoPath === "string" ? b.repoPath.trim() : "";
+  // "ask" needs Claude Code's permission hook; Codex falls back to "edits".
+  const permission: PermissionMode =
+    b.permission === "full" ? "full" : b.permission === "ask" && b.agent === "claude" ? "ask" : "edits";
+  const known = new Set(CONNECTORS.map((c) => c.id));
+  const mcp = Array.isArray(b.mcp) ? b.mcp.filter((id) => known.has(id) && configFor(id)) : [];
+  const source =
+    b.source && known.has(b.source.service) && typeof b.source.itemId === "string"
+      ? { service: b.source.service, itemId: b.source.itemId, title: String(b.source.title ?? "").slice(0, 200) }
+      : undefined;
+
+  if (!prompt) return error(400, "Write a task for the agent.");
+  if (!isAgentId(b.agent)) return error(400, "Pick Claude Code or Codex.");
+  if (!path.isAbsolute(repoPath)) return error(400, "Use the repository's full path, starting with /.");
+  if (!fs.existsSync(repoPath) || !fs.statSync(repoPath).isDirectory()) {
+    return error(400, `No folder at ${repoPath}.`);
+  }
+
+  const agentInfo = (await detectAgents()).find((a) => a.id === b.agent);
+  if (!agentInfo?.installed) {
+    return error(400, `${ADAPTERS[b.agent].label} isn't installed, or "${ADAPTERS[b.agent].bin}" isn't on the PATH.`);
+  }
+
+  let root: string;
+  try {
+    root = await repoRoot(repoPath);
+  } catch {
+    return error(400, `${repoPath} isn't inside a git repository.`);
+  }
+
+  const id = randomUUID().slice(0, 8);
+  const branch = `pb/${slugify(typeof b.title === "string" && b.title.trim() ? b.title : prompt)}-${id}`;
+  const worktreePath = path.join(WORKTREES_DIR, id);
+
+  let baseRef: string;
+  try {
+    baseRef = await createWorktree(root, worktreePath, branch);
+  } catch (e) {
+    return error(400, e instanceof Error ? e.message : "Couldn't create the worktree.");
+  }
+
+  const now = Date.now();
+  const thread: Thread = {
+    id,
+    title: (typeof b.title === "string" && b.title.trim() ? b.title.trim() : prompt.split("\n")[0]).slice(0, 80),
+    agent: b.agent,
+    permission,
+    repoPath: root,
+    worktreePath,
+    branch,
+    baseRef,
+    createdAt: now,
+    updatedAt: now,
+    status: "idle",
+    costUsd: 0,
+    mcp: b.agent === "claude" && mcp.length ? mcp : undefined,
+    source,
+    mcpToken: permission === "ask" ? randomBytes(24).toString("hex") : undefined,
+  };
+  putThread(thread);
+  runTurn(thread, prompt, new URL(req.url).origin);
+  return json(view(thread), 201);
+}

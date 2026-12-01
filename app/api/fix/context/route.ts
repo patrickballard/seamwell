@@ -1,0 +1,31 @@
+import { board, configFor, DEMO } from "@/lib/board/service";
+import type { ServiceId } from "@/lib/board/types";
+import { liveHttp } from "@/lib/board/util";
+import { demoHttp } from "@/lib/board/fixtures";
+import { buildContext } from "@/lib/fix/context";
+import { body, error, guard, json } from "@/lib/http";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** Builds the context pack for one inbox item: related signals, suspect commit and service detail. */
+export async function POST(req: Request) {
+  const blocked = guard(req);
+  if (blocked) return blocked;
+  const b = await body<{ service: ServiceId; itemId: string }>(req);
+  if (typeof b.service !== "string" || typeof b.itemId !== "string") return error(400, "Send a service and an item id.");
+  const now = Date.now();
+  try {
+    const { snapshots } = await board();
+    const pack = await buildContext(b.service, b.itemId, {
+      snapshots,
+      http: DEMO ? demoHttp(now) : liveHttp,
+      configFor,
+      now,
+      demo: DEMO,
+    });
+    return json(pack);
+  } catch (e) {
+    return error(404, e instanceof Error ? e.message : "Couldn't build the context.");
+  }
+}

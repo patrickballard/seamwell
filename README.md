@@ -1,0 +1,149 @@
+# Patchbay
+
+A local cockpit for coding agents and the services around your app.
+
+- **Threads** (phase 1): hand a task to Claude Code or Codex, watch it work live, reply to it, and review the diff. Each thread runs in its own git worktree on its own branch, so several agents can work on one repo at once without touching your checkout.
+- **Board** (phase 2): read-only tiles and one inbox for GitHub, Vercel, Sentry, Stripe and PostHog.
+- **Fix with agent** (phase 3): send an inbox item to an agent with the evidence already gathered, read-only tools for the services involved, and an approval gate for anything beyond editing files.
+
+It doesn't wrap any model API. It launches the agent CLIs you already have installed and signed in to, the same way T3 Code does.
+
+## Run it
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Open http://127.0.0.1:3100, click **New thread**, give it the full path to a git repo and a task.
+
+`npm run dev:demo` fills the board with sample data (a pricing refactor that broke checkout), so you can see it before adding any tokens.
+
+`npm run dev:fake` starts the app with `scripts/fake-claude.js` standing in for Claude Code. Use it to work on the UI without spending anything. It keeps its data in your temp folder.
+
+## What a thread does
+
+1. Creates branch `pb/<task-slug>-<id>` at your repo's current `HEAD`, checked out in `~/.patchbay/worktrees/<id>`.
+2. Runs the agent in that folder:
+   - Claude Code: `claude -p --output-format stream-json --verbose --permission-mode …`, with the prompt on stdin. Follow-ups pass `--resume <session>`.
+   - Codex: `codex exec --json …`. Follow-ups use `codex exec resume <thread>`.
+3. Turns each agent's JSON-lines output into one event format (`lib/types.ts`), saves it to `~/.patchbay/events/<id>.jsonl`, and streams it to the browser over server-sent events.
+4. **Changes** shows `git diff` against the thread's starting commit, new files included.
+5. **Archive** commits any uncommitted work to the thread's branch, then removes the worktree. The branch stays, so nothing is lost. Merge it or open a PR from it as usual.
+
+Permissions are set per thread:
+
+| Mode | Claude Code | Codex |
+| --- | --- | --- |
+| Ask me (default) | `acceptEdits` + `--permission-prompt-tool`: edits go through; commands and tool calls wait for you | Not available; runs as Edits only |
+| Edits only | `acceptEdits`: edits files; commands that need approval are refused | `--full-auto` (workspace-write sandbox) |
+| Full auto | `bypassPermissions` | `--dangerously-bypass-approvals-and-sandbox` |
+
+## The board
+
+Open **Board** in the sidebar, then **Connections**. Each service asks for a read-only token; Patchbay tests it against the live API and only saves it if that works.
+
+| Service | Token | Shows | Inbox |
+| --- | --- | --- | --- |
+| GitHub | Fine-grained PAT, read: Metadata, Pull requests, Actions | Open PRs, CI on the default branch, runs per day | Workflows whose latest run failed; PRs open over 5 days |
+| Vercel | Access token (+ team ID for team projects) | Production state, deploys per day, failed builds | Branches whose latest deploy failed; a fresh production deploy |
+| Sentry | Auth token: org:read, project:read, event:read | Unresolved, regressions, events per hour | Regressed, escalating, new and fatal issues |
+| Stripe | Restricted key, read: Charges, Subscriptions | MRR (before discounts), 7-day net revenue, failed payments | A day of failed payments, flagged red when it's 3× the usual rate |
+| PostHog | Personal API key, scope Query: Read | Daily active users, pageviews, an optional key event | Key event crashing yesterday, or down 25% week over week |
+
+Each service is fetched at most once a minute (Refresh skips the cache), and the board refreshes every minute while it's visible. Inbox items carry join keys such as the commit SHA, which phase 3 uses to connect a Sentry error to the deploy and commit behind it.
+
+Tokens are stored in `~/.patchbay/connections.json` with file mode 600. The browser only ever sees `••••` plus the last four characters, and API error messages never include the token. Moving them into the macOS keychain is a planned change in `lib/board/config.ts`.
+
+Add a service by writing a connector in `lib/board/connectors/`: declare its fields and map API responses to metrics and inbox items. Give it fixtures in `lib/board/fixtures.ts` and a test.
+
+## Fix with agent
+
+Bad and warning items in the inbox have a **Fix with agent…** button. It builds a context pack, shows it, and starts a thread with it as the first message.
+
+**Context pack** (`lib/fix/context.ts`):
+- **Related signals:** inbox items that share the commit, went wrong within three hours, or are the production deploy that shipped in the 24 hours before.
+- **Suspect commit:** the item's own commit, else a related failure's, else the last production deploy.
+- **Detail by service:** the latest Sentry event's stack trace (also pulled in when a Sentry regression is related to some other alert), failed CI jobs and steps, the last 50 lines of a failed Vercel build, recent Stripe failure messages, and the suspect commit's diff from GitHub.
+- Anything that can't be fetched becomes a note in the pack rather than an error. The prompt ends with instructions: find the cause, make the smallest fix, add a test, run it, report, don't push or deploy.
+
+**Approval gate:** in Ask me mode, Claude Code sends every permission prompt to `mcp__patchbay__approve`. That's an MCP tool served by Patchbay itself at `/api/mcp`, authenticated with a per-thread token. The call blocks until you answer the card in the thread: **Approve**, **Always allow**, or **Deny** with a reason the agent sees. "Always allow" remembers a simple command by its program (`npm` covers `npm test` and `npm run lint`). A compound command (anything with `;`, `&&`, `|`, `$(…)`, redirects…) is only ever remembered as that exact text. Pending approvals are cancelled when the turn ends or you press Stop. The sidebar marks threads that need you.
+
+**Service tools:** for Claude Code threads you can mount each service's MCP server, built from the same read-only credentials as the board. Only the servers you tick are mounted (`--strict-mcp-config`), so your global MCP servers aren't loaded into fix threads.
+
+| Service | Server | Status |
+| --- | --- | --- |
+| GitHub | Hosted `api.githubcopilot.com/mcp/` with your PAT, `X-MCP-Readonly: true` | Not yet run against a real account |
+| Sentry | `npx @sentry/mcp-server@0.51.0`, token passed by environment | Not yet run against a real account |
+| Stripe | `npx @stripe/mcp@0.3.4`, key passed by environment. Stripe's hosted server stops taking plain restricted keys in December 2026. | Not yet run against a real account |
+| PostHog | Hosted `mcp.posthog.com/mcp`; the key needs PostHog's MCP Server scope preset | Not yet run against a real account |
+| Vercel | None: its server needs an interactive sign-in. Build logs are in the context pack instead. | — |
+
+The per-thread MCP config holds tokens, so it's written to `~/.patchbay/mcp/<thread>.json` with mode 600 and deleted on archive. `threads.json` is mode 600 too, because it holds the approval tokens.
+
+## Tests
+
+```bash
+npm test
+```
+
+Runs each connector against fixtures shaped like the real API responses, plus the inbox ordering and credential masking. Tests write to a temp folder, never to `~/.patchbay`.
+
+## Layout
+
+```
+lib/
+  agents.ts    Agent adapters: CLI arguments and output parsing per agent
+  runtime.ts   Spawns and stops turns, event bus
+  store.ts     Thread index and event logs on disk
+  git.ts       Worktree create / diff / snapshot / remove
+  http.ts      Localhost-only guard and JSON helpers
+  board/
+    connectors/  github, vercel, sentry, stripe, posthog
+    service.ts   Registry, one-minute cache, inbox merge
+    config.ts    Credential file (mode 600) and masking
+    fixtures.ts  Demo and test data
+  fix/
+    context.ts   Context pack: correlation, suspect commit, service detail, prompt
+    mcp.ts       Per-thread MCP config: approval server and vendor servers
+  approvals.ts   Approval gate
+  pending.ts     Approvals waiting on you
+app/api/       threads, events (SSE), messages, stop, diff, approvals, agents, board, connections, fix/context, mcp
+app/ui/        App shell, board, connections, thread view, diff view, new-thread dialog
+```
+
+Add an agent by writing an adapter in `lib/agents.ts`. It needs `args()` to build the command line and `parse()` to map one output line to events.
+
+## Settings
+
+| Variable | Default | |
+| --- | --- | --- |
+| `PATCHBAY_DATA` | `~/.patchbay` | Thread index, event logs, worktrees |
+| `PATCHBAY_CLAUDE_BIN` | `claude` | Path to the Claude Code CLI |
+| `PATCHBAY_CODEX_BIN` | `codex` | Path to the Codex CLI |
+
+## Security
+
+The server launches agents on your machine, so it binds to `127.0.0.1` and refuses any request whose `Host` isn't localhost, or whose `Origin` / `Sec-Fetch-Site` shows it came from another site. Keep it that way. Don't expose this port to a network.
+
+## Status
+
+Tested end to end with Claude Code 2.1: create a thread, stream the work, follow up with session resume, view the diff, stop, archive with snapshot.
+
+- **Codex is untested.** Its adapter follows the documented `codex exec --json` events, but Codex wasn't installed where this was built. Expect to adjust `parse()` the first time you run it.
+- **Cost:** Claude Code reports the session's running total, and resumed sessions keep counting. Each turn shows its own share, and the thread shows the total. Codex reports no cost.
+- A server restart marks running threads as stopped. The agent process isn't reattached.
+
+Phase 3 was run end to end in demo mode with real Claude Code on a repo containing the demo bug. The agent got the Sentry item's context pack, found the renamed field, fixed it, added a test, and asked to run commands. Each approval card worked, and the turn finished with the tests passing. The vendor MCP servers haven't been run with real credentials.
+
+Board connectors are tested against fixtures and against the real GitHub and Stripe APIs' auth-failure responses. They haven't run against real accounts yet: the first time you connect each one, check the numbers against the service's own dashboard.
+
+## Ideas for later
+
+- Open a pull request from a finished thread, and watch the Sentry issue after merge.
+- Rules that draft fix threads for new regressions automatically (drafted, not run).
+- Keychain storage for tokens.
+- Codex approvals once `codex exec` offers an external permission hook.

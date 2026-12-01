@@ -1,0 +1,108 @@
+import { timingSafeEqual } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { NewEvent, Thread, ThreadEvent } from "./types";
+
+/** Everything Patchbay writes lives here: thread index, event logs and agent worktrees. */
+export const DATA_DIR = process.env.PATCHBAY_DATA ?? path.join(os.homedir(), ".patchbay");
+export const WORKTREES_DIR = path.join(DATA_DIR, "worktrees");
+const THREADS_FILE = path.join(DATA_DIR, "threads.json");
+const EVENTS_DIR = path.join(DATA_DIR, "events");
+
+interface StoreState {
+  threads: Map<string, Thread>;
+  events: Map<string, ThreadEvent[]>;
+}
+
+// Kept on globalThis so dev-mode hot reloads don't fork the state.
+const g = globalThis as unknown as { __pbStore?: StoreState };
+
+function state(): StoreState {
+  if (!g.__pbStore) {
+    fs.mkdirSync(EVENTS_DIR, { recursive: true });
+    fs.mkdirSync(WORKTREES_DIR, { recursive: true });
+    const threads = new Map<string, Thread>();
+    if (fs.existsSync(THREADS_FILE)) {
+      for (const t of JSON.parse(fs.readFileSync(THREADS_FILE, "utf8")) as Thread[]) {
+        // A process can't survive a server restart, so a "running" thread is really stopped.
+        if (t.status === "running") t.status = "stopped";
+        threads.set(t.id, t);
+      }
+    }
+    g.__pbStore = { threads, events: new Map() };
+  }
+  return g.__pbStore;
+}
+
+function saveThreads() {
+  const tmp = `${THREADS_FILE}.tmp`;
+  // Owner-only: "ask" threads store the token the agent uses to reach the approval tool.
+  fs.writeFileSync(tmp, JSON.stringify([...state().threads.values()], null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, THREADS_FILE);
+  fs.chmodSync(THREADS_FILE, 0o600);
+}
+
+export function listThreads(): Thread[] {
+  return [...state().threads.values()]
+    .filter((t) => !t.archived)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function getThread(id: string): Thread | undefined {
+  return state().threads.get(id);
+}
+
+export function putThread(t: Thread) {
+  state().threads.set(t.id, t);
+  saveThreads();
+}
+
+export function patchThread(id: string, patch: Partial<Thread>): Thread | undefined {
+  const t = getThread(id);
+  if (!t) return undefined;
+  Object.assign(t, patch, { updatedAt: Date.now() });
+  saveThreads();
+  return t;
+}
+
+/** Only call with ids of threads that exist: the id becomes part of a file path. */
+export function getEvents(id: string): ThreadEvent[] {
+  const s = state();
+  let events = s.events.get(id);
+  if (!events) {
+    const file = path.join(EVENTS_DIR, `${id}.jsonl`);
+    events = fs.existsSync(file)
+      ? fs
+          .readFileSync(file, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as ThreadEvent)
+      : [];
+    s.events.set(id, events);
+  }
+  return events;
+}
+
+export function appendEvent(id: string, e: NewEvent): ThreadEvent {
+  const events = getEvents(id);
+  const full: ThreadEvent = {
+    ...e,
+    seq: events.length ? events[events.length - 1].seq + 1 : 1,
+    ts: Date.now(),
+  };
+  events.push(full);
+  fs.appendFileSync(path.join(EVENTS_DIR, `${id}.jsonl`), `${JSON.stringify(full)}\n`);
+  return full;
+}
+
+/** Finds the live thread that owns an MCP token, comparing in constant time. */
+export function threadForToken(token: string): Thread | undefined {
+  const given = Buffer.from(token);
+  for (const t of state().threads.values()) {
+    if (t.archived || !t.mcpToken) continue;
+    const want = Buffer.from(t.mcpToken);
+    if (want.length === given.length && timingSafeEqual(want, given)) return t;
+  }
+  return undefined;
+}

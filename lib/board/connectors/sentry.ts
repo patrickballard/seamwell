@@ -1,0 +1,94 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import type { Connector, FetchResult } from "../types";
+import { DAY, HOUR, baseUrl, fmtCompact, fmtInt, seg } from "../util";
+
+export const sentry: Connector = {
+  id: "sentry",
+  label: "Sentry",
+  setup:
+    "Create a personal or organization auth token with the read scopes org:read, project:read and event:read.",
+  docsUrl: "https://sentry.io/settings/account/api/auth-tokens/",
+  fields: [
+    { key: "org", label: "Organization slug", placeholder: "acme" },
+    { key: "project", label: "Project slug", placeholder: "web" },
+    { key: "token", label: "Auth token", secret: true, placeholder: "sntrys_…" },
+    {
+      key: "host",
+      label: "Sentry URL",
+      optional: true,
+      default: "https://sentry.io",
+      help: "Change for EU (https://de.sentry.io) or self-hosted.",
+    },
+  ],
+
+  async fetch(cfg, http, now): Promise<FetchResult> {
+    const host = baseUrl(cfg.host, "https://sentry.io");
+    const q = new URLSearchParams({ query: "is:unresolved", statsPeriod: "24h", limit: "100" });
+    const issues: any[] = await http(`${host}/api/0/projects/${seg(cfg.org)}/${seg(cfg.project)}/issues/?${q}`, {
+      headers: { Authorization: `Bearer ${cfg.token}` },
+    });
+
+    // Hourly event counts for the last 24h, summed across issues, when Sentry includes stats.
+    const hourly = new Array(24).fill(0);
+    let haveStats = false;
+    for (const i of issues) {
+      const pts: [number, number][] | undefined = i.stats?.["24h"];
+      if (!pts) continue;
+      haveStats = true;
+      for (const [ts, n] of pts) {
+        const idx = 23 - Math.floor((now - ts * 1000) / HOUR);
+        if (idx >= 0 && idx < 24) hourly[idx] += n;
+      }
+    }
+    const events24h = hourly.reduce((a, b) => a + b, 0);
+
+    const isNew = (i: any) => i.substatus === "new" || now - Date.parse(i.firstSeen) < DAY;
+    const isRegressed = (i: any) => i.substatus === "regressed";
+    const isEscalating = (i: any) => i.substatus === "escalating";
+    const newCount = issues.filter(isNew).length;
+    const regressed = issues.filter(isRegressed).length;
+
+    const attention = issues
+      .filter((i) => isNew(i) || isRegressed(i) || isEscalating(i) || i.level === "fatal")
+      .sort((a, b) => Date.parse(b.lastSeen) - Date.parse(a.lastSeen))
+      .slice(0, 15);
+
+    return {
+      href: `${host}/organizations/${seg(cfg.org)}/issues/`,
+      metrics: [
+        {
+          id: "unresolved",
+          label: "Unresolved issues",
+          value: issues.length >= 100 ? "100+" : fmtInt(issues.length),
+          sub: `${newCount} new in 24h`,
+          tone: regressed ? "bad" : newCount ? "warn" : "ok",
+        },
+        {
+          id: "regressed",
+          label: "Regressions",
+          value: fmtInt(regressed),
+          sub: regressed ? "Came back after being resolved" : "None",
+          tone: regressed ? "bad" : "ok",
+        },
+        {
+          id: "events",
+          label: "Events, 24 hours",
+          value: haveStats ? fmtCompact(events24h) : "—",
+          sub: haveStats ? "Across unresolved issues" : "Sentry didn't return stats",
+          series: haveStats ? hourly : undefined,
+        },
+      ],
+      items: attention.map((i) => {
+        const kind = isRegressed(i) ? "Regressed" : isEscalating(i) ? "Escalating" : isNew(i) ? "New" : "Fatal";
+        return {
+          id: `se-${i.id}`,
+          tone: isRegressed(i) || isEscalating(i) || i.level === "fatal" ? "bad" : "warn",
+          title: `${kind}: ${i.title}`,
+          detail: `${i.shortId}${i.culprit ? ` · ${i.culprit}` : ""} · ${fmtInt(Number(i.count) || 0)} events · ${fmtInt(i.userCount ?? 0)} users`,
+          at: Date.parse(i.lastSeen),
+          href: i.permalink,
+        };
+      }),
+    };
+  },
+};

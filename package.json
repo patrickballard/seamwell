@@ -1,0 +1,26 @@
+{
+  "name": "patchbay",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3100",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3100",
+    "typecheck": "tsc --noEmit",
+    "dev:fake": "PATCHBAY_DATA=${TMPDIR:-/tmp}/patchbay-dev PATCHBAY_CLAUDE_BIN=./scripts/fake-claude.js next dev -H 127.0.0.1 -p 3100",
+    "test": "PATCHBAY_DATA=$(mktemp -d \"${TMPDIR:-/tmp}/pb-test-XXXXXX\") node --import tsx --test lib/board/*.test.ts lib/fix/*.test.ts",
+    "dev:demo": "PATCHBAY_DEMO=1 PATCHBAY_DATA=${TMPDIR:-/tmp}/patchbay-demo next dev -H 127.0.0.1 -p 3100"
+  },
+  "dependencies": {
+    "next": "^16.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,113 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { ServiceId } from "../board/types";
+import { DATA_DIR } from "../store";
+import type { Thread } from "../types";
+
+/** Claude Code's MCP config format (`--mcp-config`). */
+export type McpServer =
+  | { type: "http"; url: string; headers?: Record<string, string> }
+  | { type: "stdio"; command: string; args: string[]; env?: Record<string, string> };
+
+export const APPROVAL_TOOL = "mcp__patchbay__approve";
+
+export interface McpOption {
+  id: ServiceId;
+  label: string;
+  available: boolean;
+  /** What will run, or why it can't. */
+  note: string;
+}
+
+/**
+ * The vendor MCP server for a service, built from the read-only credentials saved for the board.
+ * Local (npx) servers are pinned to an exact version.
+ */
+export function serviceServer(id: ServiceId, cfg: Record<string, string>): McpServer | null {
+  switch (id) {
+    case "github":
+      // GitHub's hosted server accepts a PAT. The token's own scopes are what actually keep it read-only;
+      // the header asks the server to hide write tools as well.
+      return {
+        type: "http",
+        url: "https://api.githubcopilot.com/mcp/",
+        headers: { Authorization: `Bearer ${cfg.token}`, "X-MCP-Readonly": "true" },
+      };
+    case "sentry": {
+      const host = new URL(cfg.host || "https://sentry.io").host;
+      return {
+        type: "stdio",
+        command: "npx",
+        args: ["-y", "@sentry/mcp-server@0.51.0"],
+        env: { SENTRY_ACCESS_TOKEN: cfg.token, SENTRY_HOST: host, PATH: process.env.PATH ?? "" },
+      };
+    }
+    case "stripe":
+      // Stripe's hosted server stops taking plain restricted keys in December 2026, so run the local one.
+      return {
+        type: "stdio",
+        command: "npx",
+        args: ["-y", "@stripe/mcp@0.3.4", "--tools=all"],
+        env: { STRIPE_SECRET_KEY: cfg.key, PATH: process.env.PATH ?? "" },
+      };
+    case "posthog":
+      return {
+        type: "http",
+        url: "https://mcp.posthog.com/mcp",
+        headers: { Authorization: `Bearer ${cfg.token}` },
+      };
+    case "vercel":
+      return null; // Vercel's MCP server needs an interactive OAuth sign-in.
+  }
+}
+
+export function serviceNote(id: ServiceId): string {
+  switch (id) {
+    case "github":
+      return "GitHub's hosted MCP server, using your read-only token";
+    case "sentry":
+      return "Runs npx @sentry/mcp-server@0.51.0 with your Sentry token";
+    case "stripe":
+      return "Runs npx @stripe/mcp@0.3.4 with your restricted key";
+    case "posthog":
+      return "PostHog's hosted MCP server; the key needs the MCP Server scope preset";
+    case "vercel":
+      return "Vercel's MCP server needs an interactive sign-in. Build logs are in the context instead.";
+  }
+}
+
+/**
+ * Writes the thread's MCP config (mode 600: it contains tokens) and returns its path, or undefined
+ * when there is nothing to mount. Patchbay's own server is mounted in "ask" mode for approvals.
+ */
+export function writeMcpConfig(
+  thread: Thread,
+  origin: string,
+  configFor: (id: ServiceId) => Record<string, string> | undefined,
+): string | undefined {
+  const servers: Record<string, McpServer> = {};
+  if (thread.permission === "ask" && thread.mcpToken) {
+    servers.patchbay = {
+      type: "http",
+      url: `${origin}/api/mcp`,
+      headers: { Authorization: `Bearer ${thread.mcpToken}` },
+    };
+  }
+  for (const id of thread.mcp ?? []) {
+    const cfg = configFor(id);
+    const server = cfg && serviceServer(id, cfg);
+    if (server) servers[id] = server;
+  }
+  if (!Object.keys(servers).length) return undefined;
+
+  const dir = path.join(DATA_DIR, "mcp");
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, `${thread.id}.json`);
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: servers }, null, 2), { mode: 0o600 });
+  fs.chmodSync(file, 0o600);
+  return file;
+}
+
+export function removeMcpConfig(threadId: string) {
+  fs.rmSync(path.join(DATA_DIR, "mcp", `${threadId}.json`), { force: true });
+}
