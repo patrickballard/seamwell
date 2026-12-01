@@ -34,7 +34,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
   let snapshot = false;
   if (fs.existsSync(t.worktreePath)) {
     try {
-      snapshot = await snapshotWorktree(t.worktreePath, `Patchbay: ${t.title}\n\nThread ${t.id}, ${t.agent}.`);
+      snapshot = await snapshotWorktree(t.worktreePath, `Seamwell: ${t.title}\n\nThread ${t.id}, ${t.agent}.`);
     } catch (e) {
       // Never remove a worktree whose work we couldn't save.
       return error(500, `Couldn't commit the thread's work, so the worktree was kept. ${e instanceof Error ? e.message : ""}`);

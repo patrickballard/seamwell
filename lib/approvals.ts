@@ -41,7 +41,7 @@ function settle(id: string, d: Decision, label: string) {
   p.resolve(d);
 }
 
-/** Called by the agent (through Patchbay's MCP tool). Resolves when you decide in the UI. */
+/** Called by the agent (through Seamwell's MCP tool). Resolves when you decide in the UI. */
 export function requestApproval(threadId: string, tool: string, input: unknown, signal?: AbortSignal): Promise<Decision> {
   const t = getThread(threadId);
   if (!t) return Promise.resolve({ allow: false, message: "Thread not found." });
@@ -69,7 +69,7 @@ export function respond(threadId: string, id: string, answer: Answer, message?: 
     if (t) update(threadId, { allowedTools: [...new Set([...(t.allowedTools ?? []), p.key])] });
   }
   if (answer === "deny") {
-    settle(id, { allow: false, message: message?.trim() || "Denied by the user in Patchbay." }, message?.trim() ? `Denied: ${message.trim()}` : "Denied");
+    settle(id, { allow: false, message: message?.trim() || "Denied by the user in Seamwell." }, message?.trim() ? `Denied: ${message.trim()}` : "Denied");
   } else {
     settle(id, { allow: true }, answer === "allow_always" ? `Approved. ${allowLabel(p.key).replace("Always allow", "Allowed")} for the rest of this thread.` : "Approved");
   }
@@ -84,8 +84,8 @@ export function cancelAll(threadId: string, label = "Cancelled") {
 }
 
 // When a turn ends (finished, failed or stopped), nothing is left to approve.
-const g = globalThis as unknown as { __pbApprovalHook?: boolean };
-if (!g.__pbApprovalHook) {
-  g.__pbApprovalHook = true;
+const g = globalThis as unknown as { __swApprovalHook?: boolean };
+if (!g.__swApprovalHook) {
+  g.__swApprovalHook = true;
   bus.on("turn-end", (threadId: string) => cancelAll(threadId, "Cancelled: the turn ended"));
 }

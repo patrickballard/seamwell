@@ -23,7 +23,7 @@ export async function PUT(req: Request, { params }: Ctx) {
   const snap = await runConnector(c, values, liveHttp);
   if (!snap.ok) return error(400, `Not saved. ${snap.error}`);
 
-  saveConfig(c.id, values);
+  saveConfig(c, values);
   invalidate(c.id);
   return json({ connection: view(c), snapshot: snap });
 }
@@ -34,7 +34,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
   const c = connector((await params).id);
   if (!c) return error(404, "Unknown service.");
   if (DEMO) return error(400, "Connections can't be changed in demo mode.");
-  deleteConfig(c.id);
+  deleteConfig(c);
   invalidate(c.id);
   return json({ connection: view(c) });
 }

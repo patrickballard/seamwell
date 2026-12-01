@@ -9,7 +9,7 @@ import { ignoredEnvFiles, planInstall, prepareWorktree, type SetupStep } from ".
 
 /** A real git repo with one commit, plus a worktree of it, in a temp folder. */
 async function fixture(files: Record<string, string>, untracked: Record<string, string> = {}) {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "pb-setup-"));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "sw-setup-"));
   const write = (rel: string, body: string) => {
     fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
     fs.writeFileSync(path.join(repo, rel), body);
@@ -20,8 +20,8 @@ async function fixture(files: Record<string, string>, untracked: Record<string, 
   git("add", ".");
   git("-c", "user.name=t", "-c", "user.email=t@e", "commit", "-qm", "init");
   for (const [rel, body] of Object.entries(untracked)) write(rel, body);
-  const worktree = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pb-wt-")), "wt");
-  await createWorktree(repo, worktree, "pb/test");
+  const worktree = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sw-wt-")), "wt");
+  await createWorktree(repo, worktree, "sw/test");
   return { repo, worktree, git };
 }
 
@@ -78,7 +78,7 @@ test("a missing package manager is reported, not fatal", async () => {
 });
 
 test("picks the package manager from the lockfile and skips installs without one", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pb-plan-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-plan-"));
   fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ workspaces: ["apps/*"] }));
   assert.equal(planInstall(dir), "no-lockfile");
   fs.writeFileSync(path.join(dir, "yarn.lock"), "");
@@ -87,22 +87,22 @@ test("picks the package manager from the lockfile and skips installs without one
   assert.deepEqual((planInstall(dir) as { args: string[] }).args, ["install", "--immutable"]);
   fs.writeFileSync(path.join(dir, "pnpm-lock.yaml"), "");
   assert.equal((planInstall(dir) as { manager: string }).manager, "pnpm", "pnpm wins when both exist");
-  assert.equal(planInstall(fs.mkdtempSync(path.join(os.tmpdir(), "pb-empty-"))), null);
+  assert.equal(planInstall(fs.mkdtempSync(path.join(os.tmpdir(), "sw-empty-"))), null);
 });
 
-test("runs .patchbay/setup.sh with the repo and worktree paths", async () => {
+test("runs .seamwell/setup.sh with the repo and worktree paths", async () => {
   const { repo, worktree } = await fixture({
     ".gitignore": "setup-ran\n",
-    ".patchbay/setup.sh": 'echo "$PATCHBAY_REPO" > setup-ran\necho done\n',
+    ".seamwell/setup.sh": 'echo "$SEAMWELL_REPO" > setup-ran\necho done\n',
   });
   const { steps } = await prepare(repo, worktree);
-  assert.match(steps[0].text, /^Ran \.patchbay\/setup\.sh in [\d.]+s$/);
+  assert.match(steps[0].text, /^Ran \.seamwell\/setup\.sh in [\d.]+s$/);
   assert.equal(steps[0].detail, "done");
   assert.equal(fs.readFileSync(path.join(worktree, "setup-ran"), "utf8").trim(), repo);
 });
 
 test("a failing setup script reports its output", async () => {
-  const { repo, worktree } = await fixture({ ".patchbay/setup.sh": "echo 'missing DATABASE_URL' >&2\nexit 3\n" });
+  const { repo, worktree } = await fixture({ ".seamwell/setup.sh": "echo 'missing DATABASE_URL' >&2\nexit 3\n" });
   const { steps } = await prepare(repo, worktree);
   assert.equal(steps[0].ok, false);
   assert.match(steps[0].text, /exit 3/);
@@ -110,7 +110,7 @@ test("a failing setup script reports its output", async () => {
 });
 
 test("stopping during setup kills the running command promptly", async () => {
-  const { repo, worktree } = await fixture({ ".patchbay/setup.sh": "sleep 30\n" });
+  const { repo, worktree } = await fixture({ ".seamwell/setup.sh": "sleep 30\n" });
   const ac = new AbortController();
   const started = Date.now();
   setTimeout(() => ac.abort(), 200);

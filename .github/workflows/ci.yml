@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+        env:
+          # Never touch a keychain on CI runners.
+          SEAMWELL_SECRETS: file
+
+      - name: Build
+        run: npx next build
+
+      - name: Smoke test
+        env:
+          SEAMWELL_SECRETS: file
+        run: |
+          npm run dev:fake > dev.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:3101/api/agents && break; sleep 1; done
+          npm run smoke
+        shell: bash
+
+      - name: Server log on failure
+        if: failure()
+        run: tail -n 200 dev.log || true

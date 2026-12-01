@@ -2,7 +2,7 @@
 export function reopenPrompt(reason: string | undefined, contextPrompt: string | undefined) {
   const head = [
     "The problem you fixed in this thread is happening again.",
-    reason ? `Patchbay's check: ${reason}` : "",
+    reason ? `Seamwell's check: ${reason}` : "",
     "Your earlier changes are already on this branch. Work out why they didn't hold, then fix it properly.",
   ]
     .filter(Boolean)

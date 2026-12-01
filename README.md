@@ -1,11 +1,11 @@
-# Patchbay
+# Seamwell
 
 A local cockpit for coding agents and the services around your app.
 
 - **Threads** (phase 1): hand a task to Claude Code or Codex, watch it work live, reply to it, and review the diff. Each thread runs in its own git worktree on its own branch, so several agents can work on one repo at once without touching your checkout.
 - **Board** (phase 2): read-only tiles and one inbox for GitHub, Vercel, Sentry, Stripe and PostHog.
 - **Fix with agent** (phase 3): send an inbox item to an agent with the evidence already gathered, read-only tools for the services involved, and an approval gate for anything beyond editing files.
-- **Triage** (phase 4): the inbox is ranked by impact across services, serious new problems get a fix drafted in the background, and once a fix lands Patchbay checks whether the problem actually cleared.
+- **Triage** (phase 4): the inbox is ranked by impact across services, serious new problems get a fix drafted in the background, and once a fix lands Seamwell checks whether the problem actually cleared.
 
 It doesn't wrap any model API. It launches the agent CLIs you already have installed and signed in to, the same way T3 Code does.
 
@@ -27,11 +27,11 @@ Open http://127.0.0.1:3100, click **New thread**, give it the full path to a git
 
 ## What a thread does
 
-1. Creates branch `pb/<task-slug>-<id>` at your repo's current `HEAD`, checked out in `~/.patchbay/worktrees/<id>`.
+1. Creates branch `sw/<task-slug>-<id>` at your repo's current `HEAD`, checked out in `~/.seamwell/worktrees/<id>`.
 2. Runs the agent in that folder:
    - Claude Code: `claude -p --output-format stream-json --verbose --permission-mode …`, with the prompt on stdin. Follow-ups pass `--resume <session>`.
    - Codex: `codex exec --json …`. Follow-ups use `codex exec resume <thread>`.
-3. Turns each agent's JSON-lines output into one event format (`lib/types.ts`), saves it to `~/.patchbay/events/<id>.jsonl`, and streams it to the browser over server-sent events.
+3. Turns each agent's JSON-lines output into one event format (`lib/types.ts`), saves it to `~/.seamwell/events/<id>.jsonl`, and streams it to the browser over server-sent events.
 4. **Changes** shows `git diff` against the thread's starting commit, new files included, with old and new line numbers. Files over 400 lines start collapsed.
    - **Line comments:** hover a line and click **+** to leave a comment (⌘/Ctrl-Return saves, Esc cancels). Comments are drafts you can edit or delete; they're kept in the browser per thread, so a reload doesn't lose them. **Send N comments** sends them all to the agent as one follow-up: each comment's `path:line`, the quoted line, then your comment. Added and unchanged lines use new-file line numbers; deleted lines use old-file numbers and are labelled as deleted. Sending is disabled while the agent is working.
 5. **Open pull request** pushes the branch and opens a PR (see [Pull requests](#pull-requests)).
@@ -48,20 +48,20 @@ Permissions are set per thread:
 
 ## Worktree setup
 
-A new worktree has only what git tracks, so no `.env` files and no `node_modules`. Unless you untick **Prepare the worktree** in the New thread or Fix sheet, Patchbay sets it up before the agent starts. Each step shows in the thread as it happens.
+A new worktree has only what git tracks, so no `.env` files and no `node_modules`. Unless you untick **Prepare the worktree** in the New thread or Fix sheet, Seamwell sets it up before the agent starts. Each step shows in the thread as it happens.
 
 1. **Environment files.** Copies every `.env*` file that your repo's `.gitignore` ignores, including nested ones like `apps/web/.env.local`, and keeps each file's permissions. Since git ignores them, archiving a thread can never commit them. Files inside `node_modules` are skipped.
 2. **Dependencies.** The package manager is chosen from the lockfile: `pnpm-lock.yaml`, `bun.lock`, `yarn.lock` or `package-lock.json`.
-   - **Clone:** if the lockfile matches your checkout's, Patchbay clones your `node_modules` copy-on-write (`cp -c` on APFS). That takes well under a second and uses no extra disk until something changes.
+   - **Clone:** if the lockfile matches your checkout's, Seamwell clones your `node_modules` copy-on-write (`cp -c` on APFS). That takes well under a second and uses no extra disk until something changes.
    - **Install:** otherwise it runs a frozen install (`pnpm install --frozen-lockfile`, `npm ci`, `yarn install --immutable` and so on). It also installs for workspaces and monorepos, since those keep `node_modules` in each package.
    - **Skip:** with no lockfile it doesn't install, because that could change versions.
-3. **`.patchbay/setup.sh`.** If your repo has one, Patchbay runs it in the worktree with `PATCHBAY_REPO` and `PATCHBAY_WORKTREE` set. Use it for things like codegen, `prisma generate` or seeding a local database.
+3. **`.seamwell/setup.sh`.** If your repo has one, Seamwell runs it in the worktree with `SEAMWELL_REPO` and `SEAMWELL_WORKTREE` set. Use it for things like codegen, `prisma generate` or seeding a local database.
 
 Every step is best-effort. A failure shows its output in the thread, and the agent starts anyway, since it can usually install things itself. **Stop** during setup kills the running command and everything it started, then leaves the thread stopped without starting the agent. The agent can read the copied `.env` files, as it could in your own checkout. In Ask me mode, any command it runs still needs your approval.
 
 ## The board
 
-Open **Board** in the sidebar, then **Connections**. Each service asks for a read-only token; Patchbay tests it against the live API and only saves it if that works.
+Open **Board** in the sidebar, then **Connections**. Each service asks for a read-only token; Seamwell tests it against the live API and only saves it if that works.
 
 | Service | Token | Shows | Inbox |
 | --- | --- | --- | --- |
@@ -73,7 +73,7 @@ Open **Board** in the sidebar, then **Connections**. Each service asks for a rea
 
 Each service is fetched at most once a minute (Refresh skips the cache), and the board refreshes every minute while it's visible. Inbox items carry join keys such as the commit SHA, which phase 3 uses to connect a Sentry error to the deploy and commit behind it.
 
-Tokens are stored in `~/.patchbay/connections.json` with file mode 600. The browser only ever sees `••••` plus the last four characters, and API error messages never include the token. Moving them into the macOS keychain is a planned change in `lib/board/config.ts`.
+Tokens are stored in `~/.seamwell/connections.json` with file mode 600. The browser only ever sees `••••` plus the last four characters, and API error messages never include the token. Moving them into the macOS keychain is a planned change in `lib/board/config.ts`.
 
 Add a service by writing a connector in `lib/board/connectors/`: declare its fields and map API responses to metrics and inbox items. Give it fixtures in `lib/board/fixtures.ts` and a test.
 
@@ -89,7 +89,7 @@ Bad and warning items in the inbox have a **Fix with agent…** button. It build
 
 **Untrusted data:** everything copied from services, such as stack traces, commit messages and build logs, is wrapped in `<untrusted-data>` fences. The prompt tells the agent to treat it as evidence, never as instructions. Text that tries to close its own fence is stripped.
 
-**Approval gate:** in Ask me mode, Claude Code sends every permission prompt to `mcp__patchbay__approve`. That's an MCP tool served by Patchbay itself at `/api/mcp`, authenticated with a per-thread token. The call blocks until you answer the card in the thread: **Approve**, **Always allow**, or **Deny** with a reason the agent sees. "Always allow" remembers a simple command by its program (`npm` covers `npm test` and `npm run lint`). A compound command (anything with `;`, `&&`, `|`, `$(…)`, redirects…) is only ever remembered as that exact text. Pending approvals are cancelled when the turn ends or you press Stop. The sidebar marks threads that need you, and the tab title shows a count. When the tab is in the background, a system notification fires; Patchbay asks for permission the first time you start an Ask me thread.
+**Approval gate:** in Ask me mode, Claude Code sends every permission prompt to `mcp__seamwell__approve`. That's an MCP tool served by Seamwell itself at `/api/mcp`, authenticated with a per-thread token. The call blocks until you answer the card in the thread: **Approve**, **Always allow**, or **Deny** with a reason the agent sees. "Always allow" remembers a simple command by its program (`npm` covers `npm test` and `npm run lint`). A compound command (anything with `;`, `&&`, `|`, `$(…)`, redirects…) is only ever remembered as that exact text. Pending approvals are cancelled when the turn ends or you press Stop. The sidebar marks threads that need you, and the tab title shows a count. When the tab is in the background, a system notification fires; Seamwell asks for permission the first time you start an Ask me thread.
 
 **Service tools:** for Claude Code threads you can mount each service's MCP server, built from the same read-only credentials as the board. Only the servers you tick are mounted (`--strict-mcp-config`), so your global MCP servers aren't loaded into fix threads.
 
@@ -101,25 +101,25 @@ Bad and warning items in the inbox have a **Fix with agent…** button. It build
 | PostHog | Hosted `mcp.posthog.com/mcp`; the key needs PostHog's MCP Server scope preset | Not yet run against a real account |
 | Vercel | None: its server needs an interactive sign-in. Build logs are in the context pack instead. | — |
 
-The per-thread MCP config holds tokens, so it's written to `~/.patchbay/mcp/<thread>.json` with mode 600 and deleted on archive. `threads.json` is mode 600 too, because it holds the approval tokens.
+The per-thread MCP config holds tokens, so it's written to `~/.seamwell/mcp/<thread>.json` with mode 600 and deleted on archive. `threads.json` is mode 600 too, because it holds the approval tokens.
 
 ## Pull requests
 
-**Open pull request** in a thread's toolbar asks before anything leaves your Mac. The sheet shows the branch, the base, the remote and the PR's title and description, and you can edit both. Then Patchbay:
+**Open pull request** in a thread's toolbar asks before anything leaves your Mac. The sheet shows the branch, the base, the remote and the PR's title and description, and you can edit both. Then Seamwell:
 
 1. Commits any uncommitted work in the worktree (`snapshotWorktree`), with the PR title as the message.
-2. Pushes `pb/…` to the repo's `origin` with `git push -u`. It never force-pushes, and git is told not to wait on a password prompt.
+2. Pushes `sw/…` to the repo's `origin` with `git push -u`. It never force-pushes, and git is told not to wait on a password prompt.
 3. Opens the PR with `gh pr create`, if the [GitHub CLI](https://cli.github.com) is installed and signed in to origin's host (`gh auth status --hostname …`). The base is the branch your checkout was on when the thread started, if origin has it, else origin's default branch.
 
 Without `gh`, or when origin isn't on GitHub, the branch is still pushed and the sheet says why there's no PR. For a GitHub origin it also links to the compare page, where you can open the PR yourself. If the push itself fails, you get git's error and the exact `git push` command to run.
 
-**Description:** the agent's last message, which is usually its summary. Threads started from the inbox add the inbox item and the evidence from the context pack, in a collapsed code block, so @mentions and markdown in service data don't render. Patchbay adds no attribution.
+**Description:** the agent's last message, which is usually its summary. Threads started from the inbox add the inbox item and the evidence from the context pack, in a collapsed code block, so @mentions and markdown in service data don't render. Seamwell adds no attribution.
 
-**CI:** the PR shows as a chip next to the branch, with its number and CI state: Checks passed, 2 failing, Checks running, Merged. While the thread is open, Patchbay polls `gh pr view --json state,statusCheckRollup` every minute. Hover the chip for each check. Polling stops once the PR is merged or closed.
+**CI:** the PR shows as a chip next to the branch, with its number and CI state: Checks passed, 2 failing, Checks running, Merged. While the thread is open, Seamwell polls `gh pr view --json state,statusCheckRollup` every minute. Hover the chip for each check. Polling stops once the PR is merged or closed.
 
 **Fix CI** appears when checks fail. It sends the failing checks' names and links, plus the last 120 lines of each failed GitHub Actions run (`gh run view --log-failed`), to the agent as a follow-up turn. That turn resumes the agent's session and keeps the thread's permission mode. Logs are fenced as untrusted data, like the context pack. When the agent has finished, **Push changes** pushes the fix to the same PR.
 
-Patchbay never merges, closes or force-pushes a PR.
+Seamwell never merges, closes or force-pushes a PR.
 
 ## Triage
 
@@ -161,7 +161,7 @@ Each item carries a `signal` that stays the same across refreshes, such as `sent
 | Stripe failed payments | Six hours after the fix, failures since then are below spike rate | Three or more failures at spike rate since the fix |
 | PostHog key event | A full day after the fix is within 25% of the daily count from before the drop | That day is more than 25% below |
 
-The verdict shows on the thread, in the sidebar's **Watching** list, on the inbox row, and in **Fixes being checked** under the inbox, each linking to the thread. A fixed signal that comes back turns into **Still happening** ("Came back after it was fixed"). Its row then offers **Continue fix…**, which sends the new evidence to the same thread: Patchbay checks the branch out again in its old worktree folder, and the agent resumes its session there. A merged pull request is dropped from the thread at that point, so the new work can go up as a new one. If a service can't be reached, the last verdict stands. A squash merge done without a Patchbay pull request isn't detected; archive the thread instead.
+The verdict shows on the thread, in the sidebar's **Watching** list, on the inbox row, and in **Fixes being checked** under the inbox, each linking to the thread. A fixed signal that comes back turns into **Still happening** ("Came back after it was fixed"). Its row then offers **Continue fix…**, which sends the new evidence to the same thread: Seamwell checks the branch out again in its old worktree folder, and the agent resumes its session there. A merged pull request is dropped from the thread at that point, so the new work can go up as a new one. If a service can't be reached, the last verdict stands. A squash merge done without a Seamwell pull request isn't detected; archive the thread instead.
 
 ## Tests
 
@@ -169,7 +169,7 @@ The verdict shows on the thread, in the sidebar's **Watching** list, on the inbo
 npm test
 ```
 
-Unit tests, run against fixtures (plus the diff parser against real `git diff` output). The triage tests cover impact scores, drafting (read-only fetches, no agent spawned, no rebuild on refresh) and verification state over successive snapshots for each kind of signal. Tests write to a temp folder, never to `~/.patchbay`. The pull request tests use real git with a local bare repo as `origin` and a fake `gh`.
+Unit tests, run against fixtures (plus the diff parser against real `git diff` output). The triage tests cover impact scores, drafting (read-only fetches, no agent spawned, no rebuild on refresh) and verification state over successive snapshots for each kind of signal. Tests write to a temp folder, never to `~/.seamwell`. The pull request tests use real git with a local bare repo as `origin` and a fake `gh`.
 
 ```bash
 npm run dev:fake
@@ -222,10 +222,10 @@ Add an agent by writing an adapter in `lib/agents.ts`. It needs `args()` to buil
 
 | Variable | Default | |
 | --- | --- | --- |
-| `PATCHBAY_DATA` | `~/.patchbay` | Thread index, event logs, worktrees |
-| `PATCHBAY_CLAUDE_BIN` | `claude` | Path to the Claude Code CLI |
-| `PATCHBAY_CODEX_BIN` | `codex` | Path to the Codex CLI |
-| `PATCHBAY_GH_BIN` | `gh` | Path to the GitHub CLI, used for pull requests and CI |
+| `SEAMWELL_DATA` | `~/.seamwell` | Thread index, event logs, worktrees |
+| `SEAMWELL_CLAUDE_BIN` | `claude` | Path to the Claude Code CLI |
+| `SEAMWELL_CODEX_BIN` | `codex` | Path to the Codex CLI |
+| `SEAMWELL_GH_BIN` | `gh` | Path to the GitHub CLI, used for pull requests and CI |
 
 ## Security
 

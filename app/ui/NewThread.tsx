@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { AgentId, AgentInfo, PermissionMode, ThreadView } from "@/lib/types";
 import Sheet from "./Sheet";
 
-const REPO_KEY = "patchbay.lastRepo";
+const REPO_KEY = "seamwell.lastRepo";
 
 /** Ask once, from a click, so the browser allows it. Used when a thread may need approvals. */
 export function requestNotifications() {
@@ -29,7 +29,7 @@ export function useLastRepo(): [string, (v: string) => void, () => void] {
   return [repo, setRepo, remember];
 }
 
-const SETUP_KEY = "patchbay.prepareWorktree";
+const SETUP_KEY = "seamwell.prepareWorktree";
 
 /** Whether to set up new worktrees (env files, dependencies, setup script). On by default; remembered. */
 export function usePrepare(): [boolean, (v: boolean) => void] {
@@ -56,7 +56,7 @@ export function PrepareOption({ value, onChange, id }: { value: boolean; onChang
         Prepare the worktree
         <small>
           Copy your ignored .env files and bring in dependencies before the agent starts. node_modules is cloned from your
-          checkout when the lockfile matches, otherwise installed. Runs .patchbay/setup.sh if your repo has one.
+          checkout when the lockfile matches, otherwise installed. Runs .seamwell/setup.sh if your repo has one.
         </small>
       </span>
     </label>

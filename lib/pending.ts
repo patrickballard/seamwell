@@ -13,8 +13,8 @@ export interface Decision {
   message?: string;
 }
 
-const g = globalThis as unknown as { __pbPending?: Map<string, PendingApproval> };
-export const pending = (g.__pbPending ??= new Map());
+const g = globalThis as unknown as { __swPending?: Map<string, PendingApproval> };
+export const pending = (g.__swPending ??= new Map());
 
 export function pendingCount(threadId: string) {
   let n = 0;

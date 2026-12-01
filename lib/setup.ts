@@ -7,7 +7,7 @@ import { git } from "./git";
  * Worktree setup: a fresh worktree has none of the untracked files a project needs to run.
  * Before the agent starts we (1) copy the repo's ignored .env files, (2) bring in dependencies,
  * cloning node_modules copy-on-write when the lockfile matches and installing otherwise, and
- * (3) run `.patchbay/setup.sh` if the repo has one. Every step is best-effort: a failure is
+ * (3) run `.seamwell/setup.sh` if the repo has one. Every step is best-effort: a failure is
  * reported in the thread and the agent still starts, since it can usually install things itself.
  */
 
@@ -170,16 +170,16 @@ async function dependencies(o: SetupOptions) {
 }
 
 async function setupScript(o: SetupOptions) {
-  const script = path.join(o.worktree, ".patchbay", "setup.sh");
+  const script = path.join(o.worktree, ".seamwell", "setup.sh");
   if (!fs.existsSync(script)) return;
   const start = Date.now();
   const r = await run("sh", [script], o.worktree, {
     signal: o.signal,
-    env: { ...o.env, PATCHBAY_REPO: o.repo, PATCHBAY_WORKTREE: o.worktree },
+    env: { ...o.env, SEAMWELL_REPO: o.repo, SEAMWELL_WORKTREE: o.worktree },
   });
   if (o.signal?.aborted) return;
-  if (r.code === 0) o.onStep({ ok: true, text: `Ran .patchbay/setup.sh in ${secs(start)}`, detail: tail(r.out) || undefined });
-  else o.onStep({ ok: false, text: `.patchbay/setup.sh failed (exit ${r.code}). The agent will start anyway.`, detail: tail(r.out) });
+  if (r.code === 0) o.onStep({ ok: true, text: `Ran .seamwell/setup.sh in ${secs(start)}`, detail: tail(r.out) || undefined });
+  else o.onStep({ ok: false, text: `.seamwell/setup.sh failed (exit ${r.code}). The agent will start anyway.`, detail: tail(r.out) });
 }
 
 export async function prepareWorktree(o: SetupOptions): Promise<{ aborted: boolean }> {

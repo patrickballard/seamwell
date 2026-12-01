@@ -7,7 +7,7 @@ import type { CheckState, CiCheck, CiStatus, PullRequest, Thread, ThreadEvent } 
 
 /**
  * Pull requests for threads: commit the worktree, push the thread's branch to `origin`, and open
- * the PR with the GitHub CLI when it's installed and signed in. Without gh, Patchbay still pushes
+ * the PR with the GitHub CLI when it's installed and signed in. Without gh, Seamwell still pushes
  * and hands you the compare URL. CI status and failure logs come from gh too.
  */
 
@@ -30,7 +30,7 @@ export class PrError extends Error {
   }
 }
 
-/** What to tell you when Patchbay couldn't finish on its own. */
+/** What to tell you when Seamwell couldn't finish on its own. */
 export interface Manual {
   reason: string;
   /** Run this yourself if the push failed. */
@@ -74,7 +74,7 @@ export function exec(
   });
 }
 
-export const GH_BIN = binPath(process.env.PATCHBAY_GH_BIN, "gh");
+export const GH_BIN = binPath(process.env.SEAMWELL_GH_BIN, "gh");
 
 export const gh: Gh = (args, { cwd, input }) =>
   exec(GH_BIN, args, {
@@ -377,7 +377,7 @@ export async function fixCiPrompt(pr: PullRequest, failing: CiCheck[], cwd: stri
     "2. Fix the cause in this worktree. Don't skip or disable tests to make them pass.",
     "3. Finish with a short summary of the cause and the fix.",
     "",
-    "Don't push or touch the pull request: Patchbay pushes your work when you're done.",
+    "Don't push or touch the pull request: Seamwell pushes your work when you're done.",
   );
   return parts.join("\n");
 }

@@ -23,7 +23,7 @@ export interface TurnOptions {
 
 /**
  * An adapter launches the user's own installed agent CLI headlessly and turns its
- * JSON-lines output into Patchbay's normalised events. The prompt goes in on stdin.
+ * JSON-lines output into Seamwell's normalised events. The prompt goes in on stdin.
  */
 export interface AgentAdapter {
   id: AgentId;
@@ -51,13 +51,13 @@ function contentToText(content: unknown): string {
 const claude: AgentAdapter = {
   id: "claude",
   label: "Claude Code",
-  bin: binPath(process.env.PATCHBAY_CLAUDE_BIN, "claude"),
+  bin: binPath(process.env.SEAMWELL_CLAUDE_BIN, "claude"),
   costIsCumulative: true,
   args({ sessionId, permission, mcpConfigPath, approvalTool }) {
     const args = ["-p", "--output-format", "stream-json", "--verbose"];
     args.push("--permission-mode", permission === "full" ? "bypassPermissions" : "acceptEdits");
     if (mcpConfigPath) args.push("--mcp-config", mcpConfigPath, "--strict-mcp-config");
-    // "ask": edits go through, anything else that needs permission is sent to Patchbay's approval tool.
+    // "ask": edits go through, anything else that needs permission is sent to Seamwell's approval tool.
     if (permission === "ask" && approvalTool) args.push("--permission-prompt-tool", approvalTool);
     if (sessionId) args.push("--resume", sessionId);
     return args;
@@ -109,7 +109,7 @@ const claude: AgentAdapter = {
 const codex: AgentAdapter = {
   id: "codex",
   label: "Codex",
-  bin: binPath(process.env.PATCHBAY_CODEX_BIN, "codex"),
+  bin: binPath(process.env.SEAMWELL_CODEX_BIN, "codex"),
   args({ sessionId, permission }) {
     const args = ["exec", "--json"];
     // Codex has no external approval hook in exec mode, so "ask" runs like "edits" (workspace-write sandbox).

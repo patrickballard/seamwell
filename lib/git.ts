@@ -34,7 +34,7 @@ export async function snapshotWorktree(worktree: string, message: string): Promi
     await git(worktree, commit);
   } catch {
     // No git identity configured on this machine: fall back to a local one.
-    await git(worktree, ["-c", "user.name=Patchbay", "-c", "user.email=patchbay@localhost", ...commit]);
+    await git(worktree, ["-c", "user.name=Seamwell", "-c", "user.email=seamwell@localhost", ...commit]);
   }
   return true;
 }

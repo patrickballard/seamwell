@@ -134,7 +134,7 @@ export interface ConnectionView {
   values: Record<string, string>;
 }
 
-/** A fix thread whose result Patchbay is checking. */
+/** A fix thread whose result Seamwell is checking. */
 export interface WatchRow {
   threadId: string;
   title: string;

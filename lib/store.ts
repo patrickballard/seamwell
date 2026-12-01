@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import type { NewEvent, Thread, ThreadEvent } from "./types";
 
-/** Everything Patchbay writes lives here: thread index, event logs and agent worktrees. */
-export const DATA_DIR = process.env.PATCHBAY_DATA ?? path.join(os.homedir(), ".patchbay");
+/** Everything Seamwell writes lives here: thread index, event logs and agent worktrees. */
+export const DATA_DIR = process.env.SEAMWELL_DATA ?? path.join(os.homedir(), ".seamwell");
 export const WORKTREES_DIR = path.join(DATA_DIR, "worktrees");
 const THREADS_FILE = path.join(DATA_DIR, "threads.json");
 const EVENTS_DIR = path.join(DATA_DIR, "events");
@@ -16,10 +16,10 @@ interface StoreState {
 }
 
 // Kept on globalThis so dev-mode hot reloads don't fork the state.
-const g = globalThis as unknown as { __pbStore?: StoreState };
+const g = globalThis as unknown as { __swStore?: StoreState };
 
 function state(): StoreState {
-  if (!g.__pbStore) {
+  if (!g.__swStore) {
     fs.mkdirSync(EVENTS_DIR, { recursive: true });
     fs.mkdirSync(WORKTREES_DIR, { recursive: true });
     const threads = new Map<string, Thread>();
@@ -30,9 +30,9 @@ function state(): StoreState {
         threads.set(t.id, t);
       }
     }
-    g.__pbStore = { threads, events: new Map() };
+    g.__swStore = { threads, events: new Map() };
   }
-  return g.__pbStore;
+  return g.__swStore;
 }
 
 function saveThreads() {

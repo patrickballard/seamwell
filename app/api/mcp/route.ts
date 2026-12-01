@@ -6,14 +6,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Patchbay's own MCP server (Streamable HTTP, JSON responses), mounted on "ask" threads.
+ * Seamwell's own MCP server (Streamable HTTP, JSON responses), mounted on "ask" threads.
  * Its one tool, `approve`, is Claude Code's --permission-prompt-tool: the agent calls it whenever
  * it needs permission, and the call returns once you approve or deny in the UI.
  */
 
 const TOOL = {
   name: "approve",
-  description: "Asks the Patchbay user to approve or deny a tool call. Used as the permission prompt tool.",
+  description: "Asks the Seamwell user to approve or deny a tool call. Used as the permission prompt tool.",
   inputSchema: {
     type: "object",
     properties: {
@@ -40,7 +40,7 @@ async function handle(m: RpcMessage, threadId: string, signal: AbortSignal) {
       return reply(m.id, {
         protocolVersion: (m.params?.protocolVersion as string) ?? "2025-06-18",
         capabilities: { tools: {} },
-        serverInfo: { name: "patchbay", version: "0.3.0" },
+        serverInfo: { name: "seamwell", version: "0.3.0" },
       });
     case "ping":
       return reply(m.id, {});
@@ -54,7 +54,7 @@ async function handle(m: RpcMessage, threadId: string, signal: AbortSignal) {
       const d = await requestApproval(threadId, toolName, input, signal);
       const decision = d.allow
         ? { behavior: "allow", updatedInput: input }
-        : { behavior: "deny", message: d.message ?? "Denied by the user in Patchbay." };
+        : { behavior: "deny", message: d.message ?? "Denied by the user in Seamwell." };
       return reply(m.id, { content: [{ type: "text", text: JSON.stringify(decision) }] });
     }
     default:

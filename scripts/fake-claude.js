@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Stand-in for `claude -p --output-format stream-json`, used to test Patchbay without spending anything.
+// Stand-in for `claude -p --output-format stream-json`, used to test Seamwell without spending anything.
 // Prompt keywords:
 //   "slow"            waits 60s before finishing (for Stop tests)
-//   "needs-approval"  asks Patchbay's approval tool for permission to run `npm test`, the way
+//   "needs-approval"  asks Seamwell's approval tool for permission to run `npm test`, the way
 //                     Claude Code does with --permission-prompt-tool, and reports the decision
 const fs = require("fs");
 
@@ -17,7 +17,7 @@ const arg = (name) => {
 };
 
 async function askApproval(input) {
-  const cfg = JSON.parse(fs.readFileSync(arg("--mcp-config"), "utf8")).mcpServers.patchbay;
+  const cfg = JSON.parse(fs.readFileSync(arg("--mcp-config"), "utf8")).mcpServers.seamwell;
   const call = async (body) => {
     const res = await fetch(cfg.url, {
       method: "POST",

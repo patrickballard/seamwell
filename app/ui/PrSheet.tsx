@@ -8,7 +8,7 @@ import Sheet from "./Sheet";
 
 /**
  * Confirms before anything leaves this Mac: shows where the branch goes and the PR's title and
- * body (both editable). If Patchbay can't open the PR itself, it says why and how to finish.
+ * body (both editable). If Seamwell can't open the PR itself, it says why and how to finish.
  */
 export default function PrSheet({ thread, onClose }: { thread: ThreadView; onClose: () => void }) {
   const update = !!thread.pr;

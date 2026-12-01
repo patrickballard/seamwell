@@ -1,4 +1,4 @@
-# Patchbay: market research
+# Seamwell: market research
 
 December 2026. Compiled from vendor docs, changelogs, READMEs and reviews (sources at the end). Prices and dates come from those sources and change often; check them before quoting.
 
@@ -6,13 +6,13 @@ December 2026. Compiled from vendor docs, changelogs, READMEs and reviews (sourc
 
 - **The thread UI is now a commodity.** Claude Code desktop, the Codex app, Cursor 3, T3 Code, Paradev and Vibe Kanban all run agents in worktrees, stream their work and show diffs. Several standalone products have already gone: Conductor joined Meta (Nov 2026) and is winding down, Crystal was discontinued (Feb 2026), and Vibe Kanban says it's sunsetting. Don't compete on the thread view. Make it good enough and move on.
 - **Ops-to-fix agents are all locked to one vendor.** Sentry Seer, Vercel Agent, Cursor Bugbot, Datadog's agent and Cloudflare Issues each see only their own data, run in the vendor's cloud, and are moving to usage-based billing that users complain about.
-- **Patchbay's moat is the join.** It connects deploys, CI, errors, failed payments and product-event drops to one suspect commit, then hands that evidence to an agent the user already pays for, running locally behind an approval gate. No competitor I found links revenue or analytics signals to a commit.
+- **Seamwell's moat is the join.** It connects deploys, CI, errors, failed payments and product-event drops to one suspect commit, then hands that evidence to an agent the user already pays for, running locally behind an approval gate. No competitor I found links revenue or analytics signals to a commit.
 
 ## Competitors
 
 ### Agent GUIs
 
-| Product | Better than Patchbay | Worse than Patchbay / missing |
+| Product | Better than Seamwell | Worse than Seamwell / missing |
 |---|---|---|
 | Claude Code desktop | Opens PRs, watches CI, auto-fixes failing checks and review comments. Line comments on diffs. Five permission modes. OS notifications, browser preview, scheduled tasks | Claude only. No cross-service inbox or context pack |
 | Codex app | Local, worktree and cloud threads. Scheduled automations that feed a review queue. Good diff review | Codex only. Reviews call it cramped, with inconsistent shortcuts; lag after a redesign |
@@ -24,7 +24,7 @@ December 2026. Compiled from vendor docs, changelogs, READMEs and reviews (sourc
 
 ### Ops-signal to fix
 
-| Product | Better than Patchbay | Worse than Patchbay / missing |
+| Product | Better than Seamwell | Worse than Seamwell / missing |
 |---|---|---|
 | Sentry Seer | Scores issues by how actionable they are and opens PRs automatically, using deep Sentry context. Can hand off to Claude Code or Cursor | Sentry data only. Runs in the cloud with no local approval. Moving to usage credits on 2026-12-08 |
 | Vercel Agent | Investigates anomalies and failed deploys from logs and metrics. Validates fixes in a sandbox. Read-only by default | Vercel data only. Billed per token |
@@ -33,7 +33,7 @@ December 2026. Compiled from vendor docs, changelogs, READMEs and reviews (sourc
 | Devin | Sentry webhooks or a daily batch of errors | A black box. You wire up the Sentry bridge yourself |
 | Datadog, Rollbar, Cloudflare Issues | Telemetry to a PR or an agent hand-off | Each tied to one vendor's data |
 
-## What Patchbay needs, ranked
+## What Seamwell needs, ranked
 
 | # | Feature | Why | Size | Status |
 |---|---|---|---|---|
@@ -43,7 +43,7 @@ December 2026. Compiled from vendor docs, changelogs, READMEs and reviews (sourc
 | 4 | Finer-grained approvals: patterns, plan mode | Approving every call one by one is tiring | S–M | Partly done: by program, or exact text for compound commands |
 | 5 | Automatic triage queue: pre-build context packs for new regressions | Codex automations, Seer's actionability score, Cloudflare thresholds | M | Proposed |
 | 6 | Worktree bootstrap: setup script, copy `.env`, shared deps | The most common complaint about worktree tools | S | Next |
-| 7 | Keychain storage, least-privilege tokens | Patchbay holds Stripe and GitHub tokens | S | Next |
+| 7 | Keychain storage, least-privilege tokens | Seamwell holds Stripe and GitHub tokens | S | Next |
 | 8 | Codex approvals | Every surviving GUI supports several agents | M | Blocked on Codex exposing a permission hook |
 | 9 | Verify the fix: after deploy, check the Sentry issue stops and the PostHog event recovers | Nobody closes this loop across services | M | Part of #5 |
 | 10 | Per-worktree preview and screenshots | Claude desktop, Cursor, Vibe Kanban | M | Later |
@@ -57,11 +57,11 @@ December 2026. Compiled from vendor docs, changelogs, READMEs and reviews (sourc
 - **Review is the bottleneck.** Parallel agents just move the backlog into review.
   - **Next:** rank the inbox by impact (MRR at risk, users affected), keep diffs small, and summarise the evidence.
 - **Lag.** The Codex redesign drew complaints.
-  - **Done:** Patchbay limits blur to four surfaces.
+  - **Done:** Seamwell limits blur to four surfaces.
   - **Next:** virtualise long transcripts and diffs.
 - **Half-done keyboard support** looks worse than none. When shortcuts come, cover every action at once.
 - **Cost transparency.** Usage-based billing changes are the top complaint across this market.
-  - **Done:** Patchbay shows cost per turn and per thread.
+  - **Done:** Seamwell shows cost per turn and per thread.
 
 ## Positioning
 

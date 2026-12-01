@@ -230,7 +230,7 @@ export default function Board({ agents, onThreadCreated }: { agents: AgentInfo[]
             </div>
             <h1>Connect your stack</h1>
             <p>
-              Add read-only tokens and Patchbay shows deploys, CI, errors, revenue and usage in one place. Anything that needs
+              Add read-only tokens and Seamwell shows deploys, CI, errors, revenue and usage in one place. Anything that needs
               attention lands in the inbox, ready to hand to an agent.
             </p>
             <div className="connect-grid">

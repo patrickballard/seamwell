@@ -10,7 +10,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * GET: the PR's status and whether there's work origin hasn't seen. Polled every minute while
- * the thread is open. With ?draft=1, also the title and body Patchbay would use.
+ * the thread is open. With ?draft=1, also the title and body Seamwell would use.
  */
 export async function GET(req: Request, { params }: Ctx) {
   const blocked = guard(req);

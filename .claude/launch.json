@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "patchbay",
+      "name": "seamwell",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "run",
@@ -12,7 +12,7 @@
       "url": "http://127.0.0.1:3100"
     },
     {
-      "name": "patchbay-demo",
+      "name": "seamwell-demo",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "run",
@@ -22,14 +22,14 @@
       "url": "http://127.0.0.1:3100"
     },
     {
-      "name": "patchbay-fake",
+      "name": "seamwell-fake",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "run",
         "dev:fake"
       ],
-      "port": 3100,
-      "url": "http://127.0.0.1:3100"
+      "port": 3101,
+      "url": "http://127.0.0.1:3101"
     }
   ]
 }

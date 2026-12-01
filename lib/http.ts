@@ -7,7 +7,7 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export function guard(req: Request): Response | null {
   const host = req.headers.get("host") ?? "";
   const hostname = host.replace(/:\d+$/, "");
-  if (!LOCAL_HOSTS.has(hostname)) return error(403, "Patchbay only answers on localhost.");
+  if (!LOCAL_HOSTS.has(hostname)) return error(403, "Seamwell only answers on localhost.");
   const origin = req.headers.get("origin");
   if (origin && origin !== `http://${host}`) return error(403, "Cross-site request blocked.");
   const site = req.headers.get("sec-fetch-site");

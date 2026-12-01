@@ -8,9 +8,9 @@ import { DEMO_CONFIG, demoHttp } from "./fixtures";
 import { CONNECTORS, mergeInbox, runConnector } from "./service";
 import { DAY, HOUR, dailyBuckets } from "./util";
 
-// `npm test` points PATCHBAY_DATA at a fresh temp folder, so the real credential file is never touched.
-const tmp = process.env.PATCHBAY_DATA ?? "";
-assert.ok(tmp.includes("pb-test"), "run with npm test so credentials go to a temp folder");
+// `npm test` points SEAMWELL_DATA at a fresh temp folder, so the real credential file is never touched.
+const tmp = process.env.SEAMWELL_DATA ?? "";
+assert.ok(tmp.includes("sw-test"), "run with npm test so credentials go to a temp folder");
 
 const NOW = Date.parse("2026-12-01T15:00:00Z");
 const byId = Object.fromEntries(CONNECTORS.map((c) => [c.id, c]));
@@ -165,7 +165,7 @@ test("Credentials: masked secrets keep the saved token, required fields are enfo
   const gh = byId.github;
   assert.match(config.resolveValues(byId.sentry, { org: "o", project: "p" }).error!, /Auth token is required/);
   assert.equal(config.resolveValues(gh, { repo: "a/b" }).values!.token, undefined, "GitHub token is optional for public repos");
-  config.saveConfig("github", { repo: "a/b", token: "github_pat_SECRET1234" });
+  config.saveConfig(gh, { repo: "a/b", token: "github_pat_SECRET1234" });
   const mode = fs.statSync(path.join(tmp, "connections.json")).mode & 0o777;
   assert.equal(mode, 0o600);
 
@@ -181,7 +181,7 @@ test("Credentials: masked secrets keep the saved token, required fields are enfo
   const sentryDefaults = config.resolveValues(byId.sentry, { org: "o", project: "p", token: "t" });
   assert.equal(sentryDefaults.values!.host, "https://sentry.io");
 
-  config.deleteConfig("github");
+  config.deleteConfig(gh);
   assert.equal(config.view(gh).configured, false);
 });
 

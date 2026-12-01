@@ -4,7 +4,7 @@ export type AgentId = "claude" | "codex";
 
 /**
  * "edits": edits files; anything that would need approval is refused.
- * "ask": edits files; anything else (commands, MCP tools) waits for you to approve it in Patchbay. Claude Code only.
+ * "ask": edits files; anything else (commands, MCP tools) waits for you to approve it in Seamwell. Claude Code only.
  * "full": no prompts at all (the worktree is the sandbox).
  */
 export type PermissionMode = "edits" | "ask" | "full";
@@ -38,11 +38,11 @@ export interface Thread {
   watchedTip?: string;
   /** Approval keys you chose "always allow" for, e.g. "Bash:npm" or "mcp__sentry__get_issue". */
   allowedTools?: string[];
-  /** Secret the agent presents to Patchbay's own MCP endpoint. Never sent to the browser. */
+  /** Secret the agent presents to Seamwell's own MCP endpoint. Never sent to the browser. */
   mcpToken?: string;
   /** The branch your checkout was on when the thread started: the pull request's base. */
   baseBranch?: string;
-  /** When Patchbay last pushed the thread's branch to origin. */
+  /** When Seamwell last pushed the thread's branch to origin. */
   pushedAt?: number;
   /** The pull request opened from this thread's branch. */
   pr?: PullRequest;
@@ -79,7 +79,7 @@ export interface ThreadSource {
   itemId: string;
   title: string;
   kind?: ItemKind;
-  /** See InboxItem.signal. Missing on threads started before Patchbay tracked signals. */
+  /** See InboxItem.signal. Missing on threads started before Seamwell tracked signals. */
   signal?: string;
   /** PostHog: the daily count before the drop, so a recovery is judged against normal, not the dip. */
   baseline?: number;

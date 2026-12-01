@@ -132,7 +132,7 @@ test("empty patch", () => {
 });
 
 test("numbers match the real files for output from git itself", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pb-patch-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-patch-"));
   const git = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" });
   const before = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`);
   git("init", "-q");

@@ -91,5 +91,5 @@ export class DraftCache {
 }
 
 // One cache per server process, kept across dev-mode hot reloads.
-const g = globalThis as unknown as { __pbDrafts?: DraftCache };
-export const drafts = (g.__pbDrafts ??= new DraftCache());
+const g = globalThis as unknown as { __swDrafts?: DraftCache };
+export const drafts = (g.__swDrafts ??= new DraftCache());

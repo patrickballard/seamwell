@@ -9,7 +9,7 @@ export type McpServer =
   | { type: "http"; url: string; headers?: Record<string, string> }
   | { type: "stdio"; command: string; args: string[]; env?: Record<string, string> };
 
-export const APPROVAL_TOOL = "mcp__patchbay__approve";
+export const APPROVAL_TOOL = "mcp__seamwell__approve";
 
 export interface McpOption {
   id: ServiceId;
@@ -79,7 +79,7 @@ export function serviceNote(id: ServiceId): string {
 
 /**
  * Writes the thread's MCP config (mode 600: it contains tokens) and returns its path, or undefined
- * when there is nothing to mount. Patchbay's own server is mounted in "ask" mode for approvals.
+ * when there is nothing to mount. Seamwell's own server is mounted in "ask" mode for approvals.
  */
 export function writeMcpConfig(
   thread: Thread,
@@ -88,7 +88,7 @@ export function writeMcpConfig(
 ): string | undefined {
   const servers: Record<string, McpServer> = {};
   if (thread.permission === "ask" && thread.mcpToken) {
-    servers.patchbay = {
+    servers.seamwell = {
       type: "http",
       url: `${origin}/api/mcp`,
       headers: { Authorization: `Bearer ${thread.mcpToken}` },

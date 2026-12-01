@@ -11,7 +11,7 @@ import { DAY, liveHttp } from "./util";
 export const CONNECTORS: Connector[] = [github, vercel, sentry, stripe, posthog];
 const BY_ID = Object.fromEntries(CONNECTORS.map((c) => [c.id, c])) as Record<ServiceId, Connector>;
 
-export const DEMO = process.env.PATCHBAY_DEMO === "1";
+export const DEMO = process.env.SEAMWELL_DEMO === "1";
 const TTL = 60_000;
 
 export function connector(id: string): Connector | undefined {
@@ -47,11 +47,11 @@ export async function runConnector(c: Connector, cfg: Record<string, string>, ht
 }
 
 const g = globalThis as unknown as {
-  __pbBoardCache?: Map<ServiceId, ServiceSnapshot>;
-  __pbBoardInflight?: Map<ServiceId, Promise<ServiceSnapshot>>;
+  __swBoardCache?: Map<ServiceId, ServiceSnapshot>;
+  __swBoardInflight?: Map<ServiceId, Promise<ServiceSnapshot>>;
 };
-const cache = (g.__pbBoardCache ??= new Map());
-const inflight = (g.__pbBoardInflight ??= new Map());
+const cache = (g.__swBoardCache ??= new Map());
+const inflight = (g.__swBoardInflight ??= new Map());
 
 export function configFor(id: ServiceId) {
   return DEMO ? DEMO_CONFIG[id] : getConfig(id);

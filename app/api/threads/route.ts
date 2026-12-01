@@ -94,7 +94,7 @@ export async function POST(req: Request) {
   }
 
   const id = randomUUID().slice(0, 8);
-  const branch = `pb/${slugify(typeof b.title === "string" && b.title.trim() ? b.title : prompt)}-${id}`;
+  const branch = `sw/${slugify(typeof b.title === "string" && b.title.trim() ? b.title : prompt)}-${id}`;
   const worktreePath = path.join(WORKTREES_DIR, id);
 
   const baseBranch = await currentBranch(root);

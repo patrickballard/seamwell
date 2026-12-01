@@ -1,5 +1,5 @@
 /*
-  Patchbay. macOS-style window: a floating glass sidebar over a soft ambient backdrop,
+  Seamwell. macOS-style window: a floating glass sidebar over a soft ambient backdrop,
   a solid content panel, and glass only where content scrolls beneath it
   (toolbar, composer, sheets). Blur is limited to those few surfaces to stay fast.
 */

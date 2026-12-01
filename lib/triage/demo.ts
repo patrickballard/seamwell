@@ -21,8 +21,8 @@ export function seedDemoThread(now: number) {
     agent: "claude",
     permission: "ask",
     repoPath: "/Users/you/code/acme-web",
-    worktreePath: "/Users/you/.patchbay/worktrees/demo0fix",
-    branch: "pb/fix-billing-null-plan-demo0fix",
+    worktreePath: "/Users/you/.seamwell/worktrees/demo0fix",
+    branch: "sw/fix-billing-null-plan-demo0fix",
     baseRef: "0000000",
     createdAt: since - 40 * 60_000,
     updatedAt: since,
@@ -42,7 +42,7 @@ export function seedDemoThread(now: number) {
   };
   putThread(t);
   if (!getEvents(t.id).length) {
-    appendEvent(t.id, { kind: "user", text: `You're fixing a production problem that Patchbay spotted.\n\n## The problem\n**New: ${DEMO_FIXED_ISSUE.title}** (Sentry)\n${DEMO_FIXED_ISSUE.shortId} · ${DEMO_FIXED_ISSUE.culprit}` });
+    appendEvent(t.id, { kind: "user", text: `You're fixing a production problem that Seamwell spotted.\n\n## The problem\n**New: ${DEMO_FIXED_ISSUE.title}** (Sentry)\n${DEMO_FIXED_ISSUE.shortId} · ${DEMO_FIXED_ISSUE.culprit}` });
     appendEvent(t.id, { kind: "text", text: "Users without a subscription have `plan: null`, and the billing page read `user.plan.name` directly. I added a free-plan fallback in `lib/billing.ts` and a test for a user with no plan. The tests pass." });
     appendEvent(t.id, { kind: "result", text: "Done", costUsd: 0.42, durationMs: 94_000 });
   }

@@ -9,7 +9,8 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
-const BASE = process.env.SMOKE_URL ?? "http://127.0.0.1:3100";
+// `npm run dev:fake` listens on 3101, so the smoke test can never reach your real app on 3100.
+const BASE = process.env.SMOKE_URL ?? "http://127.0.0.1:3101";
 let failed = 0;
 const ok = (cond, name, extra = "") => {
   console.log(`${cond ? "✔" : "✖"} ${name}${!cond && extra ? `\n    ${extra}` : ""}`);
@@ -44,7 +45,7 @@ const thread = async (id) => (await api(`/api/threads/${id}`)).body;
 const idle = (id) => until(async () => { const t = await thread(id); return !t.thread.running && t; }, "the turn to finish");
 
 function repo(name, commit = true) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `pb-smoke-${name}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `sw-smoke-${name}-`));
   const git = (...a) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" }).toString();
   git("init", "-q", "-b", "main");
   if (commit) {
@@ -59,13 +60,25 @@ const main = async () => {
   console.log(`Smoke testing ${BASE}\n`);
 
   // Agents
-  const agents = (await api("/api/agents")).body;
-  ok(agents.find((a) => a.id === "claude")?.version?.includes("fake"), "server is using the fake agent", JSON.stringify(agents));
+  // Refuse to run against a real agent: every check below starts agent turns.
+  let agents;
+  try {
+    agents = (await api("/api/agents")).body;
+  } catch {
+    console.error(`✖ Nothing is listening at ${BASE}. Start it with npm run dev:fake.`);
+    process.exit(1);
+  }
+  if (!agents.find?.((a) => a.id === "claude")?.version?.includes("fake")) {
+    console.error(`✖ ${BASE} is running a real agent, not the fake one. Stopping before anything starts.`);
+    console.error("  Start the test server with npm run dev:fake (port 3101).");
+    process.exit(1);
+  }
+  ok(true, "server is using the fake agent");
 
   // Input validation
   const r = repo("main");
   const empty = repo("empty", false);
-  const notGit = fs.mkdtempSync(path.join(os.tmpdir(), "pb-smoke-plain-"));
+  const notGit = fs.mkdtempSync(path.join(os.tmpdir(), "sw-smoke-plain-"));
   // Most checks skip worktree setup so the event sequence stays exact; setup has its own section below.
   const make = (b) => post("/api/threads", { agent: "claude", permission: "edits", prompt: "quick", repoPath: r.dir, setup: false, ...b });
   ok((await make({ repoPath: "relative/path" })).status === 400, "rejects a relative path");
@@ -76,7 +89,7 @@ const main = async () => {
 
   // Happy path
   const created = await make({ title: "Smoke: happy path" });
-  ok(created.status === 201 && created.body.branch.startsWith("pb/smoke-happy-path-"), "creates a thread on a pb/ branch", JSON.stringify(created.body));
+  ok(created.status === 201 && created.body.branch.startsWith("sw/smoke-happy-path-"), "creates a thread on a sw/ branch", JSON.stringify(created.body));
   ok(!("mcpToken" in created.body), "never returns the MCP token");
   const t1 = created.body.id;
   let d = await idle(t1);
@@ -97,8 +110,8 @@ const main = async () => {
   fs.writeFileSync(path.join(setupRepo.dir, ".gitignore"), ".env*\nnode_modules\nsetup-ran\n");
   fs.writeFileSync(path.join(setupRepo.dir, "package.json"), JSON.stringify({ name: "app", version: "1.0.0" }));
   fs.writeFileSync(path.join(setupRepo.dir, "package-lock.json"), JSON.stringify({ name: "app", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "app", version: "1.0.0" } } }));
-  fs.mkdirSync(path.join(setupRepo.dir, ".patchbay"));
-  fs.writeFileSync(path.join(setupRepo.dir, ".patchbay/setup.sh"), "touch setup-ran\n");
+  fs.mkdirSync(path.join(setupRepo.dir, ".seamwell"));
+  fs.writeFileSync(path.join(setupRepo.dir, ".seamwell/setup.sh"), "touch setup-ran\n");
   setupRepo.git("add", ".");
   setupRepo.git("-c", "user.name=smoke", "-c", "user.email=smoke@example.com", "commit", "-qm", "app");
   fs.writeFileSync(path.join(setupRepo.dir, ".env.local"), "STRIPE_KEY=sk_test_smoke\n");
@@ -109,15 +122,15 @@ const main = async () => {
   const notes = d.events.filter((e) => e.kind === "status").map((e) => e.text);
   ok(notes.includes("Copied 1 environment file: .env.local"), "setup copies ignored .env files", notes.join(" | "));
   ok(notes.some((n) => n.startsWith("Cloned node_modules from your checkout")), "setup clones node_modules when the lockfile matches");
-  ok(notes.some((n) => n.startsWith("Ran .patchbay/setup.sh")), "setup runs .patchbay/setup.sh");
-  ok(d.events.findIndex((e) => e.kind === "tool_call") > d.events.findIndex((e) => e.text?.startsWith("Ran .patchbay")), "the agent starts after setup");
+  ok(notes.some((n) => n.startsWith("Ran .seamwell/setup.sh")), "setup runs .seamwell/setup.sh");
+  ok(d.events.findIndex((e) => e.kind === "tool_call") > d.events.findIndex((e) => e.text?.startsWith("Ran .seamwell")), "the agent starts after setup");
   ok(fs.existsSync(path.join(setupThread.worktreePath, "node_modules/dep/index.js")) && fs.existsSync(path.join(setupThread.worktreePath, "setup-ran")), "the worktree has dependencies and the script's output");
   await api(`/api/threads/${setupThread.id}`, { method: "DELETE" });
   ok(!setupRepo.git("show", "--name-only", "--format=", setupThread.branch).includes(".env.local"), "archiving never commits the copied .env file");
 
   const slowSetup = repo("slow-setup");
-  fs.mkdirSync(path.join(slowSetup.dir, ".patchbay"));
-  fs.writeFileSync(path.join(slowSetup.dir, ".patchbay/setup.sh"), "sleep 30\n");
+  fs.mkdirSync(path.join(slowSetup.dir, ".seamwell"));
+  fs.writeFileSync(path.join(slowSetup.dir, ".seamwell/setup.sh"), "sleep 30\n");
   slowSetup.git("add", ".");
   slowSetup.git("-c", "user.name=smoke", "-c", "user.email=smoke@example.com", "commit", "-qm", "slow");
   const ss = (await make({ repoPath: slowSetup.dir, setup: true })).body;
@@ -164,14 +177,14 @@ const main = async () => {
   const branch = ask.branch;
   const arch = await api(`/api/threads/${ask.id}`, { method: "DELETE" });
   ok(arch.status === 200 && arch.body.snapshot === true, "archive commits the agent's work", JSON.stringify(arch.body));
-  ok(r.git("log", "-1", "--format=%s", branch).startsWith("Patchbay: "), "the work is on the thread's branch");
+  ok(r.git("log", "-1", "--format=%s", branch).startsWith("Seamwell: "), "the work is on the thread's branch");
   ok(!fs.existsSync(ask.worktreePath), "the worktree is removed");
   ok(!(await api("/api/threads")).body.some((t) => t.id === ask.id), "archived threads leave the list");
 
   // Pull requests. origin looks like GitHub on a host that can't resolve, and git rewrites it to a
   // local bare repo, so pushes stay on this machine. The fake gh opens PRs and reports CI.
   const sh = (dir, ...a) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" }).toString().trim();
-  const bare = fs.mkdtempSync(path.join(os.tmpdir(), "pb-smoke-origin-"));
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), "sw-smoke-origin-"));
   sh(bare, "init", "-q", "--bare", "-b", "main");
   const gr = repo("pr");
   const ghUrl = "https://github.smoke.test/smoke/app.git";
@@ -208,7 +221,7 @@ const main = async () => {
   ok(pushed.status === 200 && pushed.body.pr?.number === 1 && fakeState().prs.length === 1, "pushing again updates the same PR");
   ok(sh(bare, "show", `${pt.branch}:fake.txt`).includes("CI is failing"), "the fix reached origin");
 
-  const plainBare = fs.mkdtempSync(path.join(os.tmpdir(), "pb-smoke-plain-origin-"));
+  const plainBare = fs.mkdtempSync(path.join(os.tmpdir(), "sw-smoke-plain-origin-"));
   sh(plainBare, "init", "-q", "--bare", "-b", "main");
   const pr2 = repo("plain-remote");
   pr2.git("remote", "add", "origin", plainBare);
@@ -225,7 +238,7 @@ const main = async () => {
   ok(fs.existsSync(ask.worktreePath), "reopen checks the branch out again");
   d = await idle(ask.id);
   ok(d.events.some((e) => e.kind === "user" && e.text === "it came back") && d.events.at(-2).text === "Done (resumed).", "reopen resumes the same agent session");
-  ok(r.git("log", "-1", "--format=%s", branch).startsWith("Patchbay: "), "the earlier work is still on the branch");
+  ok(r.git("log", "-1", "--format=%s", branch).startsWith("Seamwell: "), "the earlier work is still on the branch");
   ok((await post(`/api/threads/${t1}/reopen`, {})).status === 200, "reopen works on an open thread too");
   await idle(t1);
   ok((await post("/api/threads/nope/reopen", {})).status === 404, "reopen rejects an unknown thread");

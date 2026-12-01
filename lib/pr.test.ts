@@ -24,7 +24,7 @@ import type { Thread, ThreadEvent } from "./types";
 
 /* ---------- helpers ---------- */
 
-const tmp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `pb-pr-${name}-`));
+const tmp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `sw-pr-${name}-`));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
 const ID = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
 
@@ -50,7 +50,7 @@ function setup(originUrl: string | "bare" | null = "https://github.pb.test/acme/
 async function thread(repo: string, extra: Partial<Thread> = {}): Promise<Thread> {
   const id = Math.random().toString(16).slice(2, 10);
   const worktreePath = path.join(tmp("wt"), id);
-  const branch = `pb/test-${id}`;
+  const branch = `sw/test-${id}`;
   const baseBranch = await currentBranch(repo);
   const baseRef = await createWorktree(repo, worktreePath, branch);
   return {
@@ -110,7 +110,7 @@ test("parses GitHub remotes in every common form", () => {
   assert.equal(parseRemote("/srv/git/app.git").host, undefined);
   assert.equal(parseRemote("file:///srv/git/app.git").host, undefined);
   assert.equal(ghRepo(parseRemote("https://gitlab.com/group/sub/app.git")), undefined, "subgroups aren't GitHub");
-  assert.equal(compareUrl(parseRemote("git@github.com:acme/app.git"), "pb/fix-1", "main"), "https://github.com/acme/app/compare/main...pb/fix-1?expand=1");
+  assert.equal(compareUrl(parseRemote("git@github.com:acme/app.git"), "sw/fix-1", "main"), "https://github.com/acme/app/compare/main...sw/fix-1?expand=1");
 });
 
 test("PR body: the agent's last summary; inbox item and fenced evidence for board threads", () => {
@@ -136,7 +136,7 @@ test("PR body: the agent's last summary; inbox item and fenced evidence for boar
 
   const plain = prBody({} as Thread, [ev("user", "Rename the button", 1)]);
   assert.equal(plain, "Rename the button", "without a summary, the task");
-  assert.ok(!/patchbay|claude|generated/i.test(body), "no attribution");
+  assert.ok(!/seamwell|claude|generated/i.test(body), "no attribution");
 });
 
 test("CI rollup: check runs and commit statuses become one state", () => {

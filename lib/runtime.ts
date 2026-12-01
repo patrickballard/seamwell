@@ -13,21 +13,21 @@ import { appendEvent, getThread, patchThread } from "./store";
 import type { NewEvent, Thread, ThreadEvent, ThreadView } from "./types";
 
 const g = globalThis as unknown as {
-  __pbBus?: EventEmitter;
-  __pbProcs?: Map<string, ChildProcess>;
-  __pbPreparing?: Map<string, AbortController>;
+  __swBus?: EventEmitter;
+  __swProcs?: Map<string, ChildProcess>;
+  __swPreparing?: Map<string, AbortController>;
 };
 
 /** `event:<id>` carries a ThreadEvent, `thread:<id>` carries the updated ThreadView. */
-export const bus = (g.__pbBus ??= new EventEmitter().setMaxListeners(0));
-const procs = (g.__pbProcs ??= new Map());
+export const bus = (g.__swBus ??= new EventEmitter().setMaxListeners(0));
+const procs = (g.__swProcs ??= new Map());
 /** Threads whose worktree is being set up; aborting stops the setup commands. */
-const preparing = (g.__pbPreparing ??= new Map());
+const preparing = (g.__swPreparing ??= new Map());
 
 // If the server exits for any reason, take running agents with it so none keep editing unattended.
-const gx = globalThis as unknown as { __pbExitHook?: boolean };
-if (!gx.__pbExitHook) {
-  gx.__pbExitHook = true;
+const gx = globalThis as unknown as { __swExitHook?: boolean };
+if (!gx.__swExitHook) {
+  gx.__swExitHook = true;
   process.on("exit", () => {
     for (const p of procs.values()) p.kill("SIGTERM");
     for (const ac of preparing.values()) ac.abort();

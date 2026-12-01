@@ -12,7 +12,7 @@ import { getEvents, getThread, putThread } from "../store";
 import { ADAPTERS } from "../agents";
 
 const NOW = Date.parse("2026-12-01T15:00:00Z");
-assert.ok((process.env.PATCHBAY_DATA ?? "").includes("pb-test"), "run with npm test so files go to a temp folder");
+assert.ok((process.env.SEAMWELL_DATA ?? "").includes("sw-test"), "run with npm test so files go to a temp folder");
 
 async function deps(over: Partial<ContextDeps> = {}): Promise<ContextDeps> {
   const http = demoHttp(NOW);
@@ -111,9 +111,9 @@ test("MCP config: private file with the approval server and only the chosen serv
   const file = writeMcpConfig(thread, "http://127.0.0.1:3100", (id) => DEMO_CONFIG[id])!;
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   const cfg = JSON.parse(fs.readFileSync(file, "utf8")).mcpServers;
-  assert.deepEqual(Object.keys(cfg).sort(), ["github", "patchbay", "sentry"], "vercel has no server");
-  assert.equal(cfg.patchbay.url, "http://127.0.0.1:3100/api/mcp");
-  assert.equal(cfg.patchbay.headers.Authorization, "Bearer tok_abc");
+  assert.deepEqual(Object.keys(cfg).sort(), ["github", "seamwell", "sentry"], "vercel has no server");
+  assert.equal(cfg.seamwell.url, "http://127.0.0.1:3100/api/mcp");
+  assert.equal(cfg.seamwell.headers.Authorization, "Bearer tok_abc");
   assert.equal(cfg.github.headers["X-MCP-Readonly"], "true");
   assert.deepEqual(cfg.sentry.args, ["-y", "@sentry/mcp-server@0.51.0"]);
   assert.equal(cfg.sentry.env.SENTRY_ACCESS_TOKEN, "demo", "token passed by env, not argv");
@@ -126,7 +126,7 @@ test("Claude args: ask mode wires the approval tool and strict MCP config", () =
   const args = ADAPTERS.claude.args({ prompt: "x", permission: "ask", mcpConfigPath: "/tmp/m.json", approvalTool: APPROVAL_TOOL, sessionId: "s1" });
   assert.deepEqual(args.slice(args.indexOf("--permission-mode"), args.indexOf("--permission-mode") + 2), ["--permission-mode", "acceptEdits"]);
   assert.ok(args.includes("--strict-mcp-config"));
-  assert.equal(args[args.indexOf("--permission-prompt-tool") + 1], "mcp__patchbay__approve");
+  assert.equal(args[args.indexOf("--permission-prompt-tool") + 1], "mcp__seamwell__approve");
   assert.equal(args[args.indexOf("--resume") + 1], "s1");
   const edits = ADAPTERS.claude.args({ prompt: "x", permission: "edits" });
   assert.ok(!edits.includes("--permission-prompt-tool") && !edits.includes("--mcp-config"));

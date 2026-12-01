@@ -185,7 +185,7 @@ const UNTRUSTED_NOTE =
 
 export function composePrompt(item: InboxItem, related: InboxItem[], suspect: ContextPack["suspect"], sections: Section[], now: number) {
   const parts = [
-    "You're fixing a production problem that Patchbay spotted. Everything below was gathered from the services this app runs on.",
+    "You're fixing a production problem that Seamwell spotted. Everything below was gathered from the services this app runs on.",
     "",
     UNTRUSTED_NOTE,
     "",

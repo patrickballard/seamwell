@@ -63,7 +63,7 @@ export default function App() {
   // Approvals block the agent, so surface them: a count in the tab title and a notification when hidden.
   useEffect(() => {
     const waiting = threads.filter((t) => t.waiting > 0);
-    document.title = waiting.length ? `(${waiting.length}) Patchbay` : "Patchbay";
+    document.title = waiting.length ? `(${waiting.length}) Seamwell` : "Seamwell";
     for (const t of waiting) {
       if (waitingBefore.current.has(t.id)) continue;
       try {
@@ -91,7 +91,7 @@ export default function App() {
     go(t.id);
   };
 
-  // Archived fix threads stay in the sidebar while Patchbay checks whether the fix held.
+  // Archived fix threads stay in the sidebar while Seamwell checks whether the fix held.
   const open = threads.filter((t) => !t.archived);
   const watched = threads.filter((t) => t.archived);
   const item = (t: ThreadView) => {
@@ -122,7 +122,7 @@ export default function App() {
               <circle cx="7.5" cy="5" r="1.6" fill="currentColor" />
             </svg>
           </span>
-          Patchbay
+          Seamwell
         </div>
         <button className="btn primary side-new" onClick={() => setShowNew(true)}>
           <IconPlus size={14} /> New thread
@@ -147,7 +147,7 @@ export default function App() {
 
         {offline && (
           <div className="offline" role="status">
-            <span className="dot bad" /> Can&apos;t reach the Patchbay server. Start it with <span className="mono">npm run dev</span>.
+            <span className="dot bad" /> Can&apos;t reach the Seamwell server. Start it with <span className="mono">npm run dev</span>.
           </div>
         )}
         <div className="side-foot" aria-label="Agent CLIs">

@@ -1,16 +1,26 @@
 import fs from "node:fs";
 import path from "node:path";
+import { secretStore, storageLabel } from "../secrets";
 import { DATA_DIR } from "../store";
 import type { Connector, ConnectionView, ServiceId } from "./types";
 
 /**
- * Credentials live in one file readable only by you (mode 600), next to the thread data.
- * Moving them into the macOS keychain is a later step; the read/write calls here are the only seam.
+ * Connection settings live in one file readable only by you (mode 600). Tokens go in the system
+ * keychain when there is one (`lib/secrets.ts`), and the file keeps a placeholder in their place.
+ * Without a keychain, tokens stay in this file. Tokens saved before keychain support are moved
+ * across the next time the connection is read.
  */
 const FILE = path.join(DATA_DIR, "connections.json");
 const MASK = "••••";
+/** Stands in for a token that lives in the keychain. */
+export const IN_KEYCHAIN = "@keychain";
 
 type Store = Partial<Record<ServiceId, Record<string, string>>>;
+
+const g = globalThis as unknown as { __swSecretCache?: Map<string, string> };
+// The board reads connections every minute; don't ask the keychain each time.
+const cache = (g.__swSecretCache ??= new Map());
+const keyFor = (id: ServiceId, field: string) => `${id}.${field}`;
 
 function read(): Store {
   try {
@@ -28,8 +38,27 @@ function write(s: Store) {
   fs.chmodSync(FILE, 0o600);
 }
 
+function fromKeychain(id: ServiceId, field: string): string | undefined {
+  const k = keyFor(id, field);
+  if (cache.has(k)) return cache.get(k);
+  const v = secretStore()?.get(k);
+  if (v !== undefined) cache.set(k, v);
+  return v;
+}
+
+/** A connection's settings with real token values, wherever they're stored. */
 export function getConfig(id: ServiceId): Record<string, string> | undefined {
-  return read()[id];
+  const raw = read()[id];
+  if (!raw) return undefined;
+  const out: Record<string, string> = {};
+  for (const [field, v] of Object.entries(raw)) {
+    if (v !== IN_KEYCHAIN) out[field] = v;
+    else {
+      const secret = fromKeychain(id, field);
+      if (secret !== undefined) out[field] = secret; // missing from the keychain → treated as not set
+    }
+  }
+  return out;
 }
 
 export function configuredIds(): ServiceId[] {
@@ -40,7 +69,31 @@ export function maskSecret(v: string) {
   return v ? `${MASK}${v.slice(-4)}` : "";
 }
 
+/** Moves plaintext tokens saved before keychain support into the keychain. */
+function migrate(c: Connector) {
+  const store = secretStore();
+  if (!store) return;
+  const s = read();
+  const raw = s[c.id];
+  if (!raw) return;
+  let changed = false;
+  for (const f of c.fields) {
+    const v = raw[f.key];
+    if (!f.secret || !v || v === IN_KEYCHAIN) continue;
+    try {
+      store.set(keyFor(c.id, f.key), v);
+      cache.set(keyFor(c.id, f.key), v);
+      raw[f.key] = IN_KEYCHAIN;
+      changed = true;
+    } catch {
+      // Leave it in the file; it still works from there.
+    }
+  }
+  if (changed) write(s);
+}
+
 export function view(c: Connector): ConnectionView {
+  migrate(c);
   const cfg = getConfig(c.id);
   const values: Record<string, string> = {};
   for (const f of c.fields) {
@@ -48,6 +101,13 @@ export function view(c: Connector): ConnectionView {
     values[f.key] = f.secret ? maskSecret(v) : v;
   }
   return { id: c.id, label: c.label, setup: c.setup, docsUrl: c.docsUrl, fields: c.fields, configured: !!cfg, values };
+}
+
+export { storageLabel };
+
+/** Tests: forget cached tokens, as a server restart would. */
+export function clearSecretCacheForTests() {
+  cache.clear();
 }
 
 /**
@@ -67,14 +127,37 @@ export function resolveValues(c: Connector, incoming: Record<string, unknown>): 
   return { values };
 }
 
-export function saveConfig(id: ServiceId, values: Record<string, string>) {
+export function saveConfig(c: Connector, values: Record<string, string>) {
+  const store = secretStore();
+  const stored: Record<string, string> = { ...values };
+  for (const f of c.fields) {
+    const k = keyFor(c.id, f.key);
+    if (!f.secret) continue;
+    const v = values[f.key];
+    if (!v) {
+      store?.delete(k);
+      cache.delete(k);
+      continue;
+    }
+    if (store) {
+      store.set(k, v);
+      cache.set(k, v);
+      stored[f.key] = IN_KEYCHAIN;
+    }
+  }
   const s = read();
-  s[id] = values;
+  s[c.id] = stored;
   write(s);
 }
 
-export function deleteConfig(id: ServiceId) {
+export function deleteConfig(c: Connector) {
+  const store = secretStore();
+  for (const f of c.fields) {
+    if (!f.secret) continue;
+    store?.delete(keyFor(c.id, f.key));
+    cache.delete(keyFor(c.id, f.key));
+  }
   const s = read();
-  delete s[id];
+  delete s[c.id];
   write(s);
 }

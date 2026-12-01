@@ -19,7 +19,7 @@ import { reopenPrompt } from "./prompt";
 import { nextVerification, startWatching } from "./verify";
 
 const NOW = Date.parse("2026-12-01T15:00:00Z");
-assert.ok((process.env.PATCHBAY_DATA ?? "").includes("pb-test"), "run with npm test so files go to a temp folder");
+assert.ok((process.env.SEAMWELL_DATA ?? "").includes("sw-test"), "run with npm test so files go to a temp folder");
 
 async function demoSnapshots(now = NOW, http: Http = demoHttp(now)) {
   return Promise.all(CONNECTORS.map((c) => runConnector(c, DEMO_CONFIG[c.id], http, now)));
@@ -152,7 +152,7 @@ function thread(source: ThreadSource, verify?: Verification): Thread {
     permission: "ask",
     repoPath: "/r",
     worktreePath: "/w",
-    branch: "pb/x",
+    branch: "sw/x",
     baseRef: "0",
     createdAt: 0,
     updatedAt: 0,
@@ -307,36 +307,36 @@ test("Continue: the follow-up says why and carries the new evidence", () => {
 });
 
 test("Merge detection: watching starts once the thread's branch is on main", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pb-test-merge-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-test-merge-"));
   const git = (...a: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { stdio: "pipe" }).toString().trim();
   git("init", "-q", "-b", "main");
   fs.writeFileSync(path.join(dir, "a"), "1");
   git("add", ".");
   git("commit", "-qm", "init");
   const base = git("rev-parse", "HEAD");
-  git("checkout", "-qb", "pb/fix");
-  assert.equal(await mergedInto(dir, "pb/fix", base), null, "no commits of its own yet");
+  git("checkout", "-qb", "sw/fix");
+  assert.equal(await mergedInto(dir, "sw/fix", base), null, "no commits of its own yet");
   fs.writeFileSync(path.join(dir, "a"), "2");
   git("commit", "-qam", "fix");
-  assert.equal(await mergedInto(dir, "pb/fix", base), null);
+  assert.equal(await mergedInto(dir, "sw/fix", base), null);
   git("checkout", "-q", "main");
-  git("merge", "-q", "--no-ff", "-m", "merge", "pb/fix");
-  const merged = await mergedInto(dir, "pb/fix", base);
+  git("merge", "-q", "--no-ff", "-m", "merge", "sw/fix");
+  const merged = await mergedInto(dir, "sw/fix", base);
   assert.equal(merged?.into, "main");
-  assert.equal(await mergedInto(dir, "pb/fix", base, merged?.tip), null, "a merge already counted (or continued from) isn't counted again");
-  assert.equal(await mergedInto(dir, "pb/gone", base), null);
+  assert.equal(await mergedInto(dir, "sw/fix", base, merged?.tip), null, "a merge already counted (or continued from) isn't counted again");
+  assert.equal(await mergedInto(dir, "sw/gone", base), null);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("Merge detection: a PR that gh reports merged starts watching, even when it was squashed", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pb-test-squash-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sw-test-squash-"));
   const git = (...a: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { stdio: "pipe" }).toString().trim();
   git("init", "-q", "-b", "main");
   fs.writeFileSync(path.join(dir, "a"), "1");
   git("add", ".");
   git("commit", "-qm", "init");
   const base = git("rev-parse", "HEAD");
-  git("checkout", "-qb", "pb/squashed");
+  git("checkout", "-qb", "sw/squashed");
   fs.writeFileSync(path.join(dir, "a"), "2");
   git("commit", "-qam", "fix");
   git("checkout", "-q", "main");
@@ -346,7 +346,7 @@ test("Merge detection: a PR that gh reports merged starts watching, even when it
     id: "squash01",
     archived: false,
     repoPath: dir,
-    branch: "pb/squashed",
+    branch: "sw/squashed",
     baseRef: base,
     pr: { url: "https://github.com/a/b/pull/1", number: 1, repo: "a/b", state: "open" },
   };
@@ -359,6 +359,6 @@ test("Merge detection: a PR that gh reports merged starts watching, even when it
   const v = getThread("squash01")!.verify;
   assert.equal(v?.state, "watching");
   assert.equal(v?.trigger, "merged");
-  assert.equal(getThread("squash01")!.watchedTip, git("rev-parse", "pb/squashed"));
+  assert.equal(getThread("squash01")!.watchedTip, git("rev-parse", "sw/squashed"));
   fs.rmSync(dir, { recursive: true, force: true });
 });

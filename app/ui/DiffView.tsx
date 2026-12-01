@@ -12,7 +12,7 @@ const COLLAPSE_AT = 400;
 /** Comments by file path, then by commentKey. Untouched files keep their object identity so their rows don't re-render. */
 type Drafts = Record<string, Record<string, ReviewComment>>;
 
-const storageKey = (id: string) => `patchbay:review:${id}`;
+const storageKey = (id: string) => `seamwell:review:${id}`;
 
 function loadDrafts(id: string): Drafts {
   const out: Drafts = {};
@@ -135,7 +135,7 @@ export default function DiffView({
         onSent();
       } else setSendErr((await res.json()).error ?? "Couldn't send the comments.");
     } catch {
-      setSendErr("Couldn't reach Patchbay.");
+      setSendErr("Couldn't reach Seamwell.");
     } finally {
       setSending(false);
     }

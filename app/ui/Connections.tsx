@@ -17,6 +17,7 @@ export default function Connections({
 }) {
   const [list, setList] = useState<ConnectionView[]>([]);
   const [demo, setDemo] = useState(false);
+  const [storage, setStorage] = useState("");
   const [active, setActive] = useState<ServiceId | undefined>(initial);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -26,8 +27,9 @@ export default function Connections({
   useEffect(() => {
     fetch("/api/connections")
       .then((r) => r.json())
-      .then((d: { demo: boolean; connections: ConnectionView[] }) => {
+      .then((d: { demo: boolean; storage: string; connections: ConnectionView[] }) => {
         setList(d.connections);
+        setStorage(d.storage);
         setDemo(d.demo);
         setActive((a) => a ?? d.connections.find((c) => !c.configured)?.id ?? d.connections[0]?.id);
       });
@@ -134,8 +136,8 @@ export default function Connections({
               </div>
             ))}
             <p className="hint" style={{ margin: 0 }}>
-              Patchbay tests the token against the live API before saving it. Saved tokens are readable only by your user account and
-              never sent back to the browser.
+              Seamwell tests the token against the live API before saving it, then stores it in {storage || "your system keychain"}.
+              Tokens never leave this computer and are never sent back to the browser.
             </p>
             {msg && <p className={msg.tone === "bad" ? "form-error" : "form-ok"}>{msg.text}</p>}
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

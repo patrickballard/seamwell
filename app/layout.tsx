@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Patchbay",
+  title: "Seamwell",
   description: "Local cockpit for Claude Code and Codex threads",
 };
 

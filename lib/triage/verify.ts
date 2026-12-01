@@ -27,7 +27,7 @@ export const RECOVERED = 0.75;
 
 export type Verdict = Pick<Verification, "state" | "reason">;
 
-/** Signals Patchbay knows how to check. Stale PRs and "deploy is live" have none. */
+/** Signals Seamwell knows how to check. Stale PRs and "deploy is live" have none. */
 export function verifiable(src: ThreadSource | undefined): src is ThreadSource & { signal: string } {
   return !!src?.signal && /^(sentry|github:ci|vercel|stripe|posthog):/.test(src.signal);
 }
@@ -73,7 +73,7 @@ export function judge({ source, since, readings, ok, now }: JudgeInput): Verdict
     }
     if (r?.type === "issue" && r.lastSeen > deployAt) return { state: "still", reason: `Sentry saw it again after ${after}.` };
     if (now - deployAt < QUIET) {
-      return { state: "watching", reason: `No events since ${after}. Patchbay calls it fixed after an hour without one.` };
+      return { state: "watching", reason: `No events since ${after}. Seamwell calls it fixed after an hour without one.` };
     }
     return { state: "fixed", reason: r ? `No events in the hour since ${after}.` : `Sentry no longer lists it as unresolved.` };
   }
