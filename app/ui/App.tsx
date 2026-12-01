@@ -6,6 +6,7 @@ import Board from "./Board";
 import { IconBoard, IconPlus, IconThread } from "./Icons";
 import NewThread from "./NewThread";
 import ThreadPane from "./ThreadPane";
+import { FIX_LABEL } from "./VerifyBanner";
 
 const AGENT_LABEL: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 
@@ -86,8 +87,29 @@ export default function App() {
   };
 
   const added = (t: ThreadView) => {
-    setThreads((prev) => [t, ...prev]);
+    setThreads((prev) => [t, ...prev.filter((p) => p.id !== t.id)]);
     go(t.id);
+  };
+
+  // Archived fix threads stay in the sidebar while Patchbay checks whether the fix held.
+  const open = threads.filter((t) => !t.archived);
+  const watched = threads.filter((t) => t.archived);
+  const item = (t: ThreadView) => {
+    const v = t.verify ? FIX_LABEL[t.verify.state] : undefined;
+    const state = t.waiting ? "waiting" : t.running ? "running" : v && !t.waiting && !t.running ? v.dot : t.status;
+    return (
+      <button key={t.id} className={`side-item ${t.id === view ? "on" : ""}`} onClick={() => go(t.id)} title={t.title}>
+        <span className="ic">
+          <IconThread />
+        </span>
+        <span className="t">{t.title}</span>
+        <span className="s">
+          <span className={`dot ${state}`} />
+          {t.waiting ? "Needs you" : v && !t.running ? v.label : AGENT_LABEL[t.agent]}
+          <span style={{ marginLeft: "auto" }}>{ago(t.updatedAt)}</span>
+        </span>
+      </button>
+    );
   };
 
   return (
@@ -117,23 +139,10 @@ export default function App() {
 
         <div className="side-label">Threads</div>
         <div className="side-list grow">
-          {threads.length === 0 && <p className="side-empty">No threads yet</p>}
-          {threads.map((t) => {
-            const state = t.waiting ? "waiting" : t.running ? "running" : t.status;
-            return (
-              <button key={t.id} className={`side-item ${t.id === view ? "on" : ""}`} onClick={() => go(t.id)} title={t.title}>
-                <span className="ic">
-                  <IconThread />
-                </span>
-                <span className="t">{t.title}</span>
-                <span className="s">
-                  <span className={`dot ${state}`} />
-                  {t.waiting ? "Needs you" : AGENT_LABEL[t.agent]}
-                  <span style={{ marginLeft: "auto" }}>{ago(t.updatedAt)}</span>
-                </span>
-              </button>
-            );
-          })}
+          {open.length === 0 && <p className="side-empty">No threads yet</p>}
+          {open.map(item)}
+          {watched.length > 0 && <div className="side-label">Watching</div>}
+          {watched.map(item)}
         </div>
 
         {offline && (

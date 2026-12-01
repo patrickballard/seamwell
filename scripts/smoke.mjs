@@ -184,6 +184,17 @@ const main = async () => {
   ok(plainRes.status === 200 && !plainRes.body.pr && /isn't a GitHub repository/.test(plainRes.body.manual?.reason) && !plainRes.body.manual.compareUrl, "a non-GitHub origin is pushed, with a clear message", JSON.stringify(plainRes.body));
   ok(sh(plainBare, "log", "-1", "--format=%s", plainT.branch) === "Plain", "the branch reached the plain remote");
 
+  // Continue an archived thread (what "Continue fix" does when a fixed problem comes back)
+  const reopened = await post(`/api/threads/${ask.id}/reopen`, { prompt: "it came back" });
+  ok(reopened.status === 200 && reopened.body.archived === false, "reopen un-archives the thread", JSON.stringify(reopened.body).slice(0, 200));
+  ok(fs.existsSync(ask.worktreePath), "reopen checks the branch out again");
+  d = await idle(ask.id);
+  ok(d.events.some((e) => e.kind === "user" && e.text === "it came back") && d.events.at(-2).text === "Done (resumed).", "reopen resumes the same agent session");
+  ok(r.git("log", "-1", "--format=%s", branch).startsWith("Patchbay: "), "the earlier work is still on the branch");
+  ok((await post(`/api/threads/${t1}/reopen`, {})).status === 200, "reopen works on an open thread too");
+  await idle(t1);
+  ok((await post("/api/threads/nope/reopen", {})).status === 404, "reopen rejects an unknown thread");
+
   // Security
   const evil = await api("/api/threads", { method: "POST", body: "{}", headers: { Origin: "https://evil.example" } });
   ok(evil.status === 403, "blocks cross-site requests");
@@ -202,6 +213,8 @@ const main = async () => {
   // Board with a real public repo (no token)
   const bad = await api("/api/connections/github", { method: "PUT", body: JSON.stringify({ values: { repo: "nope" } }) });
   ok(bad.status === 400 && /Not saved/.test(bad.body.error), "a bad connection isn't saved");
+  const triaged = (await api("/api/board")).body;
+  ok(Array.isArray(triaged.watching) && triaged.inbox.every((i) => !i.impact || typeof i.impact.score === "number"), "board carries triage fields");
   // The live checks need ~4 unauthenticated GitHub requests; that limit is 60 an hour per IP.
   // Checking the limit doesn't count against it. Skip (don't fail) when it's used up or GitHub is unreachable.
   let remaining = 0;

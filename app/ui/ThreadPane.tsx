@@ -5,6 +5,7 @@ import type { PullRequest, ThreadEvent, ThreadView } from "@/lib/types";
 import DiffView from "./DiffView";
 import { IconArchive, IconArrowUp, IconBranch, IconChevron, IconPullRequest, IconStop, IconWrench, ToneGlyph } from "./Icons";
 import PrSheet from "./PrSheet";
+import VerifyBanner from "./VerifyBanner";
 
 const AGENT_LABEL: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 const STATUS_LABEL: Record<string, string> = {
@@ -13,6 +14,7 @@ const STATUS_LABEL: Record<string, string> = {
   idle: "Ready",
   error: "Failed",
   stopped: "Stopped",
+  archived: "Archived",
 };
 const PERMISSION_LABEL: Record<string, string> = { edits: "Edits only", ask: "Ask me", full: "Full auto" };
 const MAX_OUTPUT = 6000;
@@ -202,7 +204,7 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
   }
   if (!thread) return <div className="empty muted">Loading…</div>;
 
-  const status = thread.waiting ? "waiting" : thread.running ? "running" : thread.status;
+  const status = thread.waiting ? "waiting" : thread.running ? "running" : thread.archived ? "archived" : thread.status;
 
   return (
     <>
@@ -232,7 +234,7 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
                   <IconWrench size={13} /> {fixing ? "Reading logs…" : "Fix CI"}
                 </button>
               )}
-              {!thread.pr ? (
+              {thread.archived ? null : !thread.pr ? (
                 <button className="btn tinted" disabled={thread.running} onClick={() => setPrSheet(true)}>
                   <IconPullRequest size={13} /> Open pull request
                 </button>
@@ -249,7 +251,7 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
                   <IconStop size={13} /> Stop
                 </button>
               )}
-              {confirmArchive ? (
+              {thread.archived ? null : confirmArchive ? (
                 <span className="confirm">
                   Commit the work to its branch and remove the worktree?
                   <button className="btn sm destructive" onClick={archive}>
@@ -308,6 +310,7 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
 
         {tab === "activity" ? (
           <div className="feed">
+            <VerifyBanner thread={thread} />
             {thread.source && (
               <div className="note">
                 Started from the {thread.source.service} inbox
@@ -459,7 +462,7 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
         )}
       </div>
 
-      {tab === "activity" && (
+      {tab === "activity" && !thread.archived && (
         <div className="composer">
           <form className="composer-bar glass" onSubmit={send}>
             <textarea

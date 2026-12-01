@@ -140,7 +140,7 @@ test("PostHog: without a key event there is no key metric", async () => {
   assert.equal(s.metrics.length, 2);
 });
 
-test("Inbox: bad before warn before info, newest first within a tone, old items dropped", async () => {
+test("Inbox: bad before warn before info, highest impact then newest within a tone, old items dropped", async () => {
   const snaps = await Promise.all((Object.keys(DEMO_CONFIG) as (keyof typeof DEMO_CONFIG)[]).map((id) => run(id)));
   snaps[0].items.push({ id: "old", service: "github", tone: "bad", title: "ancient", at: NOW - 8 * DAY });
   const inbox = mergeInbox(snaps, NOW);
@@ -148,7 +148,9 @@ test("Inbox: bad before warn before info, newest first within a tone, old items 
   for (let i = 1; i < inbox.length; i++) {
     const a = inbox[i - 1];
     const b = inbox[i];
-    assert.ok(rank[a.tone] < rank[b.tone] || (a.tone === b.tone && a.at >= b.at), `${a.title} before ${b.title}`);
+    const score = (i: typeof a) => i.impact?.score ?? 0;
+    const sameTone = a.tone === b.tone && (score(a) > score(b) || (score(a) === score(b) && a.at >= b.at));
+    assert.ok(rank[a.tone] < rank[b.tone] || sameTone, `${a.title} before ${b.title}`);
   }
   assert.ok(!inbox.some((i) => i.id === "old"));
   assert.equal(inbox[0].tone, "bad");

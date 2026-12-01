@@ -15,6 +15,18 @@ export const DEMO_CONFIG: Record<ServiceId, Record<string, string>> = {
 };
 
 const BAD_SHA = "a3f9c1e8d2b7400f9e1c3a5b6d7e8f9012345678";
+
+/**
+ * An issue a fix thread dealt with earlier today (see lib/triage/demo.ts). It last fired seven hours
+ * ago, before the fix shipped, so the demo shows it as verified fixed.
+ */
+export const DEMO_FIXED_ISSUE = {
+  id: "7001",
+  shortId: "WEB-1C2",
+  title: "TypeError: Cannot read properties of null (reading 'name')",
+  culprit: "app/settings/billing/page.tsx",
+  lastSeenAgo: 7 * HOUR,
+};
 const iso = (t: number) => new Date(t).toISOString();
 
 // Deterministic pseudo-random so the demo looks the same on every load.
@@ -134,7 +146,9 @@ function sentry(url: string, now: number): any {
     { id: "9001", shortId: "WEB-1F3", title: "TypeError: Cannot read properties of undefined (reading 'priceId')", culprit: "POST /api/checkout", level: "error", status: "unresolved", substatus: "regressed", count: "214", userCount: 38, firstSeen: iso(now - 20 * DAY), lastSeen: iso(now - 4 * 60_000), permalink: "https://acme.sentry.io/issues/9001/", stats: sentryStats(now, 0, 1, 104) },
     { id: "9002", shortId: "WEB-1F9", title: "ResendError: Too many requests", culprit: "lib/email.ts in sendReceipt", level: "warning", status: "unresolved", substatus: "new", count: "9", userCount: 6, firstSeen: iso(now - 6 * HOUR), lastSeen: iso(now - 40 * 60_000), permalink: "https://acme.sentry.io/issues/9002/", stats: sentryStats(now, 0, 5, 1) },
   ];
-  for (let i = 0; i < 21; i++) {
+  const f = DEMO_FIXED_ISSUE;
+  issues.push({ id: f.id, shortId: f.shortId, title: f.title, culprit: f.culprit, level: "error", status: "unresolved", substatus: "ongoing", count: "41", userCount: 12, firstSeen: iso(now - 30 * HOUR), lastSeen: iso(now - f.lastSeenAgo), permalink: `https://acme.sentry.io/issues/${f.id}/`, stats: sentryStats(now, 0) });
+  for (let i = 0; i < 20; i++) {
     issues.push({ id: `8${i}`, shortId: `WEB-${i}`, title: `Old issue ${i}`, culprit: "app", level: "error", status: "unresolved", substatus: "ongoing", count: "3", userCount: 1, firstSeen: iso(now - 30 * DAY), lastSeen: iso(now - 2 * DAY), permalink: "#", stats: sentryStats(now, i % 3 === 0 ? 1 : 0) });
   }
   return issues;

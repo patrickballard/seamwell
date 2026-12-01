@@ -31,6 +31,7 @@ export async function runConnector(c: Connector, cfg: Record<string, string>, ht
       href: r.href,
       metrics: r.metrics,
       items: r.items.map((i) => ({ ...i, service: c.id })),
+      readings: r.readings,
     };
   } catch (e) {
     return {
@@ -79,11 +80,12 @@ export function invalidate(id: ServiceId) {
 
 const RANK: Record<Tone, number> = { bad: 0, warn: 1, info: 2, ok: 3, neutral: 4 };
 
+/** Worst tone first; within a tone, highest impact first (see lib/board/impact.ts); then newest. */
 export function mergeInbox(snaps: ServiceSnapshot[], now = Date.now()): InboxItem[] {
   return snaps
     .flatMap((s) => s.items)
     .filter((i) => now - i.at < 7 * DAY)
-    .sort((a, b) => RANK[a.tone] - RANK[b.tone] || b.at - a.at);
+    .sort((a, b) => RANK[a.tone] - RANK[b.tone] || (b.impact?.score ?? 0) - (a.impact?.score ?? 0) || b.at - a.at);
 }
 
 export async function board(force = false): Promise<BoardData> {

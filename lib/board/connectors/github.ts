@@ -1,8 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { Connector, FetchResult } from "../types";
+import { WEIGHT, ciImpact } from "../impact";
+import type { Connector, FetchResult, Reading } from "../types";
 import { DAY, dailyBuckets, fmtInt, plural, seg } from "../util";
 
 const API = "https://api.github.com";
+
+export const ciSignal = (branch: string, workflow: string) => `github:ci:${branch}:${workflow}`;
 
 export const github: Connector = {
   id: "github",
@@ -75,12 +78,22 @@ export const github: Connector = {
       .filter((p: any) => !p.draft && now - Date.parse(p.created_at) > 5 * DAY)
       .sort((a: any, b: any) => Date.parse(a.created_at) - Date.parse(b.created_at));
 
+    // Every workflow's run history per branch, so a fix can be confirmed by the next green run.
+    const readings: Record<string, Reading> = {};
+    for (const r of [...runs].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
+      if (r.status !== "completed" || !["success", "failure"].includes(r.conclusion)) continue;
+      const key = ciSignal(r.head_branch, r.name);
+      const reading = (readings[key] ??= { type: "runs", runs: [] }) as Extract<Reading, { type: "runs" }>;
+      reading.runs.push({ ok: r.conclusion === "success", at: Date.parse(r.created_at) });
+    }
+
     const ciTone = latestOnDefault.size === 0 ? "neutral" : failingOnDefault.length ? "bad" : "ok";
     const ciValue =
       latestOnDefault.size === 0 ? "No runs" : failingOnDefault.length ? `${failingOnDefault.length} failing` : "Passing";
 
     return {
       href: repo.html_url,
+      readings,
       metrics: [
         {
           id: "prs",
@@ -117,6 +130,9 @@ export const github: Connector = {
           at: Date.parse(r.created_at),
           href: r.html_url,
           refs: { sha: r.head_sha, branch: r.head_branch },
+          kind: "github.ci-failed" as const,
+          signal: ciSignal(r.head_branch, r.name),
+          impact: ciImpact(r.head_branch === defaultBranch, r.head_branch),
         })),
         // One item for all waiting pull requests, so a busy repo can't flood the inbox.
         ...(stale.length === 1
@@ -129,6 +145,8 @@ export const github: Connector = {
                 at: Date.parse(stale[0].updated_at ?? stale[0].created_at),
                 href: stale[0].html_url,
                 refs: { sha: stale[0].head?.sha, branch: stale[0].head?.ref },
+                kind: "github.stale-prs" as const,
+                impact: { score: WEIGHT.stalePr, reason: "1 PR waiting" },
               },
             ]
           : stale.length > 1
@@ -143,6 +161,8 @@ export const github: Connector = {
                     .join(" · ")}`,
                   at: Math.max(...stale.map((p: any) => Date.parse(p.updated_at ?? p.created_at))),
                   href: `${repo.html_url}/pulls?q=is%3Apr+is%3Aopen+sort%3Acreated-asc`,
+                  kind: "github.stale-prs" as const,
+                  impact: { score: stale.length * WEIGHT.stalePr, reason: `${stale.length} PRs waiting` },
                 },
               ]
             : []),

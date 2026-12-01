@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { Connector, FetchResult, Http } from "../types";
+import { paymentsImpact } from "../impact";
+import type { Connector, FetchResult, Http, Reading } from "../types";
 import { DAY, dayIndex, fmtInt, fmtMoney } from "../util";
 
 const API = "https://api.stripe.com/v1";
@@ -17,6 +18,11 @@ async function listAll(http: Http, path: string, params: Record<string, string>,
     after = res.data[res.data.length - 1].id;
   }
   return { data, truncated: true };
+}
+
+/** A day of failures counts as a spike at three or more, and at least three times the usual daily rate. */
+export function isSpike(perDay: number, usualPerDay: number) {
+  return perDay >= Math.max(3, usualPerDay * 3);
 }
 
 /** Monthly value of one subscription item, in the price's minor unit. Ignores discounts and metered usage. */
@@ -84,8 +90,15 @@ export const stripe: Connector = {
     const usualPerDay = failedPrior.length / 6;
 
     const items: FetchResult["items"] = [];
+    const readings: Record<string, Reading> = {
+      "stripe:failed-payments": { type: "failures", times: failed24.map((c) => c.created * 1000).sort((a, b) => a - b), usualPerDay },
+    };
     if (failed24.length) {
-      const spike = failed24.length >= Math.max(3, usualPerDay * 3);
+      const spike = isSpike(failed24.length, usualPerDay);
+      // Amount at risk in the most common currency among the failures.
+      const byCur = new Map<string, number>();
+      for (const c of failed24) byCur.set(c.currency ?? "usd", (byCur.get(c.currency ?? "usd") ?? 0) + (c.amount ?? 0));
+      const [riskCur, riskAmount] = [...byCur.entries()].sort((a, b) => b[1] - a[1])[0];
       items.push({
         id: `st-failed-${failed24[0].id}`,
         tone: spike ? "bad" : "warn",
@@ -93,11 +106,15 @@ export const stripe: Connector = {
         detail: `${reasonText}${usualPerDay ? ` · usually about ${usualPerDay.toFixed(1)} a day` : ""}`,
         at: Math.max(...failed24.map((c) => c.created * 1000)),
         href: "https://dashboard.stripe.com/payments?status[0]=failed",
+        kind: "stripe.failed-payments",
+        signal: "stripe:failed-payments",
+        impact: paymentsImpact(failed24.length, riskAmount, riskCur),
       });
     }
 
     const test = /^(sk|rk)_test_/.test(cfg.key);
     return {
+      readings,
       badge: test ? "test mode" : undefined,
       href: "https://dashboard.stripe.com/",
       metrics: [
@@ -119,7 +136,7 @@ export const stripe: Connector = {
           label: "Failed payments, 24 hours",
           value: fmtInt(failed24.length),
           sub: usualPerDay ? `Usually about ${usualPerDay.toFixed(1)} a day` : "None in the prior 6 days",
-          tone: failed24.length >= Math.max(3, usualPerDay * 3) ? "bad" : failed24.length ? "warn" : "ok",
+          tone: isSpike(failed24.length, usualPerDay) ? "bad" : failed24.length ? "warn" : "ok",
         },
       ],
       items,

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { Connector, FetchResult, Tone } from "../types";
+import { deployImpact } from "../impact";
+import type { Connector, FetchResult, Reading, Tone } from "../types";
 import { DAY, ago, dailyBuckets, fmtInt } from "../util";
 
 const API = "https://api.vercel.com";
@@ -17,6 +18,9 @@ const state = (d: any): string => d.state ?? d.readyState ?? "UNKNOWN";
 const ref = (d: any): string => d.meta?.githubCommitRef ?? d.meta?.gitlabCommitRef ?? d.meta?.bitbucketCommitRef ?? "unknown branch";
 const message = (d: any): string =>
   (d.meta?.githubCommitMessage ?? d.meta?.gitlabCommitMessage ?? d.meta?.bitbucketCommitMessage ?? "").split("\n")[0];
+/** Production is one signal whatever the branch; previews are per branch. */
+export const deploySignal = (production: boolean, branch: string) => (production ? "vercel:production" : `vercel:branch:${branch}`);
+
 const sha = (d: any): string | undefined => d.meta?.githubCommitSha ?? d.meta?.gitlabCommitSha ?? d.meta?.bitbucketCommitSha;
 
 export const vercel: Connector = {
@@ -45,15 +49,31 @@ export const vercel: Connector = {
     for (const d of deps) if (!latestPerRef.has(ref(d))) latestPerRef.set(ref(d), d);
     const broken = [...latestPerRef.values()].filter((d) => state(d) === "ERROR" && now - d.created < 3 * DAY);
 
-    const items: FetchResult["items"] = broken.map((d) => ({
-      id: `vc-${d.uid}`,
-      tone: d.target === "production" ? "bad" : "warn",
-      title: `${d.target === "production" ? "Production deploy" : "Preview build"} failed on ${ref(d)}`,
-      detail: message(d) || d.url,
-      at: d.created,
-      href: d.inspectorUrl ?? `https://${d.url}`,
-      refs: { sha: sha(d), branch: ref(d) },
-    }));
+    // Finished deploys per production / branch, oldest first, so a fix can be confirmed by the next good one.
+    const readings: Record<string, Reading> = {};
+    for (const d of [...deps].reverse()) {
+      const st = state(d);
+      if (st !== "READY" && st !== "ERROR") continue;
+      const key = deploySignal(d.target === "production", ref(d));
+      const reading = (readings[key] ??= { type: "runs", runs: [] }) as Extract<Reading, { type: "runs" }>;
+      reading.runs.push({ ok: st === "READY", at: d.created });
+    }
+
+    const items: FetchResult["items"] = broken.map((d) => {
+      const production = d.target === "production";
+      return {
+        id: `vc-${d.uid}`,
+        tone: production ? "bad" : "warn",
+        title: `${production ? "Production deploy" : "Preview build"} failed on ${ref(d)}`,
+        detail: message(d) || d.url,
+        at: d.created,
+        href: d.inspectorUrl ?? `https://${d.url}`,
+        refs: { sha: sha(d), branch: ref(d) },
+        kind: production ? "vercel.prod-failed" : "vercel.preview-failed",
+        signal: deploySignal(production, ref(d)),
+        impact: deployImpact(production),
+      };
+    });
     if (prod && state(prod) === "READY" && now - prod.created < DAY) {
       items.push({
         id: `vc-${prod.uid}`,
@@ -63,10 +83,12 @@ export const vercel: Connector = {
         at: prod.created,
         href: prod.inspectorUrl ?? `https://${prod.url}`,
         refs: { sha: sha(prod), branch: ref(prod) },
+        kind: "vercel.live",
       });
     }
 
     return {
+      readings,
       href: deps[0]?.inspectorUrl?.split("/").slice(0, 5).join("/"),
       metrics: [
         {

@@ -4,6 +4,7 @@ import { removeWorktree, snapshotWorktree } from "@/lib/git";
 import { error, guard, json } from "@/lib/http";
 import { isRunning, update, view } from "@/lib/runtime";
 import { getEvents, getThread } from "@/lib/store";
+import { startWatching } from "@/lib/triage/verify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +21,8 @@ export async function GET(req: Request, { params }: Ctx) {
 
 /**
  * Archives the thread: stops the agent, commits any uncommitted work to the thread's branch,
- * then removes the worktree. The branch, and so the work, stays in the repo.
+ * then removes the worktree. The branch, and so the work, stays in the repo. A fix thread then
+ * moves to Watching until its signal clears or comes back.
  */
 export async function DELETE(req: Request, { params }: Ctx) {
   const blocked = guard(req);
@@ -44,6 +46,7 @@ export async function DELETE(req: Request, { params }: Ctx) {
     }
   }
   removeMcpConfig(t.id);
-  update(t.id, { archived: true, mcpToken: undefined });
+  // A thread started from an inbox item is now watched: each board refresh checks whether the problem cleared.
+  update(t.id, { archived: true, mcpToken: undefined, verify: t.verify ?? startWatching(t, "archived", Date.now()) });
   return json({ ok: true, branch: t.branch, snapshot });
 }

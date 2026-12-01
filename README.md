@@ -5,6 +5,7 @@ A local cockpit for coding agents and the services around your app.
 - **Threads** (phase 1): hand a task to Claude Code or Codex, watch it work live, reply to it, and review the diff. Each thread runs in its own git worktree on its own branch, so several agents can work on one repo at once without touching your checkout.
 - **Board** (phase 2): read-only tiles and one inbox for GitHub, Vercel, Sentry, Stripe and PostHog.
 - **Fix with agent** (phase 3): send an inbox item to an agent with the evidence already gathered, read-only tools for the services involved, and an approval gate for anything beyond editing files.
+- **Triage** (phase 4): the inbox is ranked by impact across services, serious new problems get a fix drafted in the background, and once a fix lands Patchbay checks whether the problem actually cleared.
 
 It doesn't wrap any model API. It launches the agent CLIs you already have installed and signed in to, the same way T3 Code does.
 
@@ -20,7 +21,7 @@ npm run dev
 
 Open http://127.0.0.1:3100, click **New thread**, give it the full path to a git repo and a task.
 
-`npm run dev:demo` fills the board with sample data (a pricing refactor that broke checkout), so you can see it before adding any tokens.
+`npm run dev:demo` fills the board with sample data (a pricing refactor that broke checkout), so you can see it before adding any tokens. It shows the impact ranking, two drafted fixes marked **Ready to fix**, and an earlier fix thread verified as **Fixed**.
 
 `npm run dev:fake` starts the app with `scripts/fake-claude.js` standing in for Claude Code. Use it to work on the UI without spending anything. It keeps its data in your temp folder.
 
@@ -106,13 +107,55 @@ Without `gh`, or when origin isn't on GitHub, the branch is still pushed and the
 
 Patchbay never merges, closes or force-pushes a PR.
 
+## Triage
+
+The inbox works as a queue: the most damaging problem is at the top, the evidence for serious ones is already gathered, and a fix isn't done until the signal it came from clears. All of it reads from the services. Nothing is written to them, and no agent starts without you pressing Start.
+
+### Ranking
+
+Items are sorted by tone first (red, then orange, then blue), so a warning never outranks an outage. Within a tone, each connector gives the item an impact score on one scale, roughly "dollars at risk", and the row shows why it ranks there (`lib/board/impact.ts`):
+
+| Service | Score | Row shows |
+| --- | --- | --- |
+| Sentry | 10 per affected user, plus 0.1 per event (events capped at 1,000) | "38 users" |
+| Stripe | The failed charges' total in the main currency, plus 10 per failure | "$348 at risk" |
+| PostHog | 10 per missing key event against the usual daily count (a missing pageview counts 1/100 of that) | "25 fewer checkout_completed" |
+| Vercel | 300 for a failed production deploy, 20 for a preview | "Production" / "Preview only" |
+| GitHub | 200 for a red default branch, 20 for a PR branch, 2 per waiting PR | "Blocks main" / "PR branch" |
+
+Ties go to the newest item. A problem whose fix has been verified sinks to the bottom of its tone.
+
+### Drafted fixes
+
+When one of these appears with a red tone, its context pack (`buildContext`) is built in the background and the row says **Ready to fix**:
+
+- a Sentry regression or fatal issue
+- a failed production deploy
+- a failed-payment spike (three or more in 24 hours, and at least three times the usual daily rate)
+
+Opening **Fix…** then shows the drafted pack immediately. Drafts live in memory, one per inbox item: a board refresh reuses them, and a draft is dropped when its item leaves the inbox. A draft that failed is retried after ten minutes. Items that already have a fix thread aren't drafted, unless the problem came back.
+
+### Verifying the fix
+
+Each item carries a `signal` that stays the same across refreshes, such as `sentry:9001`, `vercel:production` or `github:ci:main:CI`. A thread started from the item remembers it. Once the thread is archived, its pull request is merged (as reported by `gh`, squash merges included), or its branch is merged into `main`, `master` or the remote's default branch (checked locally with `git merge-base --is-ancestor`), the thread is **Watching**. Every board refresh then compares the signal with what the services report (`lib/triage/verify.ts`):
+
+| Signal | Fixed when | Still happening when |
+| --- | --- | --- |
+| Sentry issue | An hour passes with no event after the first production deploy that followed the fix (or after the fix, if Vercel isn't connected), or Sentry stops listing it as unresolved | Any event after that deploy |
+| GitHub workflow | The latest run of that workflow on that branch after the fix passed | It failed |
+| Vercel deploy | The latest production deploy (or preview on that branch) after the fix is ready | It failed |
+| Stripe failed payments | Six hours after the fix, failures since then are below spike rate | Three or more failures at spike rate since the fix |
+| PostHog key event | A full day after the fix is within 25% of the daily count from before the drop | That day is more than 25% below |
+
+The verdict shows on the thread, in the sidebar's **Watching** list, on the inbox row, and in **Fixes being checked** under the inbox, each linking to the thread. A fixed signal that comes back turns into **Still happening** ("Came back after it was fixed"). Its row then offers **Continue fix…**, which sends the new evidence to the same thread: Patchbay checks the branch out again in its old worktree folder, and the agent resumes its session there. A merged pull request is dropped from the thread at that point, so the new work can go up as a new one. If a service can't be reached, the last verdict stands. A squash merge done without a Patchbay pull request isn't detected; archive the thread instead.
+
 ## Tests
 
 ```bash
 npm test
 ```
 
-Unit tests, run against fixtures (plus the diff parser against real `git diff` output). Tests write to a temp folder, never to `~/.patchbay`. The pull request tests use real git with a local bare repo as `origin` and a fake `gh`.
+Unit tests, run against fixtures (plus the diff parser against real `git diff` output). The triage tests cover impact scores, drafting (read-only fetches, no agent spawned, no rebuild on refresh) and verification state over successive snapshots for each kind of signal. Tests write to a temp folder, never to `~/.patchbay`. The pull request tests use real git with a local bare repo as `origin` and a fake `gh`.
 
 ```bash
 npm run dev:fake
@@ -141,15 +184,21 @@ lib/
     service.ts   Registry, one-minute cache, inbox merge
     config.ts    Credential file (mode 600) and masking
     fixtures.ts  Demo and test data
+    impact.ts    Impact scores for ranking
   fix/
     context.ts   Context pack: correlation, suspect commit, service detail, prompt
     mcp.ts       Per-thread MCP config: approval server and vendor servers
+  triage/
+    index.ts     Board refresh: merge detection, verification, drafts, inbox decoration
+    drafts.ts    Background context packs for serious new problems
+    verify.ts    Whether a fix's signal cleared
+    demo.ts      The demo's verified fix thread
   approvals.ts   Approval gate
   pending.ts     Approvals waiting on you
   diff/
     patch.ts     Parses git diff into files and lines with old/new line numbers
     review.ts    Line comments and the follow-up message they become
-app/api/       threads, events (SSE), messages, stop, diff, approvals, pr, pr/fix-ci, agents, board, connections, fix/context, mcp
+app/api/       threads, events (SSE), messages, stop, reopen, diff, approvals, pr, pr/fix-ci, agents, board, connections, fix/context, mcp
 app/ui/        App shell, board, connections, thread view, diff view, new-thread dialog
 ```
 
@@ -184,7 +233,6 @@ Board connectors are tested against fixtures and against the real GitHub and Str
 
 ## Ideas for later
 
-- Watch the Sentry issue after a thread's PR is merged.
-- Rules that draft fix threads for new regressions automatically (drafted, not run).
+- Confirm that the deploy a Sentry check waits for actually contains the fix's commits.
 - Keychain storage for tokens.
 - Codex approvals once `codex exec` offers an external permission hook.

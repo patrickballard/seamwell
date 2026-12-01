@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { Connector, FetchResult } from "../types";
+import { dropImpact } from "../impact";
+import type { Connector, FetchResult, Reading } from "../types";
 import { DAY, baseUrl, fmtCompact, fmtInt, fmtPct, pctChange, seg, startOfDayUTC } from "../util";
 
 const DAYS = 14;
@@ -72,6 +73,18 @@ export const posthog: Connector = {
     const keyBaseline = sum(keys.slice(DAYS - 9, DAYS - 2)) / 7;
     const keyDayChange = pctChange(keyYesterday, keyBaseline);
 
+    const daily = (a: number[], baseline: number): Reading => ({
+      type: "daily",
+      days: a.slice(0, DAYS - 1).map((count, i) => ({ start: today - (DAYS - 1 - i) * DAY, count })),
+      baseline,
+      today: a[DAYS - 1],
+      dayFraction: Math.max(0.01, (now - today) / DAY),
+    });
+    const readings: Record<string, Reading> = {
+      "posthog:pageviews": daily(views, sum(views.slice(DAYS - 9, DAYS - 2)) / 7),
+    };
+    if (cfg.keyEvent) readings[`posthog:key:${cfg.keyEvent}`] = daily(keys, keyBaseline);
+
     const items: FetchResult["items"] = [];
     if (cfg.keyEvent && keyDayChange !== null && keyDayChange <= -40 && keyBaseline >= 5) {
       items.push({
@@ -81,6 +94,9 @@ export const posthog: Connector = {
         detail: `${fmtInt(keyYesterday)} yesterday, against a daily average of ${fmtInt(keyBaseline)} the week before`,
         at: now,
         href: `${host}/project/${seg(cfg.project)}`,
+        kind: "posthog.key-drop",
+        signal: `posthog:key:${cfg.keyEvent}`,
+        impact: dropImpact(keyBaseline - keyYesterday, cfg.keyEvent),
       });
     } else if (cfg.keyEvent && keyChange !== null && keyChange <= -25 && priorWeek(keys) >= 10) {
       items.push({
@@ -90,6 +106,9 @@ export const posthog: Connector = {
         detail: `${fmtInt(lastWeek(keys))} in the last 7 days, against ${fmtInt(priorWeek(keys) * (7 / 6))} the week before`,
         at: now,
         href: `${host}/project/${seg(cfg.project)}`,
+        kind: "posthog.key-drop",
+        signal: `posthog:key:${cfg.keyEvent}`,
+        impact: dropImpact(priorWeek(keys) * (7 / 6) - lastWeek(keys), cfg.keyEvent),
       });
     }
     if (viewsChange !== null && viewsChange <= -30 && priorWeek(views) >= 100) {
@@ -100,10 +119,15 @@ export const posthog: Connector = {
         detail: `${fmtCompact(lastWeek(views))} in the last 7 days`,
         at: now,
         href: `${host}/project/${seg(cfg.project)}`,
+        kind: "posthog.views-drop",
+        signal: "posthog:pageviews",
+        // Pageviews aren't conversions: a hundred missing views count like one missing key event.
+        impact: { score: Math.max(0, priorWeek(views) * (7 / 6) - lastWeek(views)) / 10, reason: `${fmtCompact(Math.max(0, priorWeek(views) * (7 / 6) - lastWeek(views)))} fewer views` },
       });
     }
 
     return {
+      readings,
       href: `${host}/project/${seg(cfg.project)}`,
       metrics: [
         {
