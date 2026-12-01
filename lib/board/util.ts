@@ -23,6 +23,13 @@ export const liveHttp: Http = async (url, init = {}) => {
   });
   if (!res.ok) {
     const host = new URL(url).host;
+    // GitHub answers 403 (not 429) when its rate limit is used up, which isn't a token problem.
+    if (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0") {
+      const reset = Number(res.headers.get("x-ratelimit-reset"));
+      const at = reset ? ` It resets at ${new Date(reset * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.` : "";
+      const hasToken = !!init.headers && Object.keys(init.headers).some((k) => k.toLowerCase() === "authorization");
+      throw new HttpError(429, `${host} rate limit is used up.${at}${hasToken ? "" : " Adding a token raises the limit from 60 to 5,000 requests an hour."}`);
+    }
     if (res.status === 401 || res.status === 403) {
       throw new HttpError(res.status, `${host} rejected the token (${res.status}). Check it hasn't expired and has the read scopes listed.`);
     }

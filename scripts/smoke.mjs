@@ -202,17 +202,28 @@ const main = async () => {
   // Board with a real public repo (no token)
   const bad = await api("/api/connections/github", { method: "PUT", body: JSON.stringify({ values: { repo: "nope" } }) });
   ok(bad.status === 400 && /Not saved/.test(bad.body.error), "a bad connection isn't saved");
-  const good = await api("/api/connections/github", { method: "PUT", body: JSON.stringify({ values: { repo: "octocat/Hello-World" } }) });
-  ok(good.status === 200 && good.body.snapshot.ok, "connects a public GitHub repo without a token", JSON.stringify(good.body).slice(0, 200));
-  const board = (await api("/api/board")).body;
-  ok(board.snapshots.some((s) => s.service === "github" && s.ok), "board shows the connected service");
-  const item = board.inbox[0];
-  if (item) {
-    const pack = await post("/api/fix/context", { service: item.service, itemId: item.id });
-    ok(pack.status === 200 && pack.body.prompt.includes(item.title), "builds a context pack from a live inbox item");
+  // The live checks need ~4 unauthenticated GitHub requests; that limit is 60 an hour per IP.
+  // Checking the limit doesn't count against it. Skip (don't fail) when it's used up or GitHub is unreachable.
+  let remaining = 0;
+  try {
+    const rl = await fetch("https://api.github.com/rate_limit", { signal: AbortSignal.timeout(8000) });
+    remaining = (await rl.json()).resources?.core?.remaining ?? 0;
+  } catch {}
+  if (remaining < 6) {
+    console.log(`– skipped live GitHub checks (${remaining} unauthenticated requests left this hour, or GitHub unreachable)`);
+  } else {
+    const good = await api("/api/connections/github", { method: "PUT", body: JSON.stringify({ values: { repo: "octocat/Hello-World" } }) });
+    ok(good.status === 200 && good.body.snapshot.ok, "connects a public GitHub repo without a token", JSON.stringify(good.body).slice(0, 200));
+    const board = (await api("/api/board")).body;
+    ok(board.snapshots.some((s) => s.service === "github" && s.ok), "board shows the connected service");
+    const item = board.inbox[0];
+    if (item) {
+      const pack = await post("/api/fix/context", { service: item.service, itemId: item.id });
+      ok(pack.status === 200 && pack.body.prompt.includes(item.title), "builds a context pack from a live inbox item");
+    }
+    await api("/api/connections/github", { method: "DELETE" });
+    ok(!(await api("/api/connections")).body.connections.find((c) => c.id === "github").configured, "disconnect deletes the saved connection");
   }
-  await api("/api/connections/github", { method: "DELETE" });
-  ok(!(await api("/api/connections")).body.connections.find((c) => c.id === "github").configured, "disconnect deletes the saved connection");
 
   console.log(failed ? `\n${failed} check(s) failed` : "\nAll checks passed");
   process.exit(failed ? 1 : 0);

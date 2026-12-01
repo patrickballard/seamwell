@@ -182,3 +182,24 @@ test("Credentials: masked secrets keep the saved token, required fields are enfo
   config.deleteConfig("github");
   assert.equal(config.view(gh).configured, false);
 });
+
+test("A used-up GitHub rate limit isn't reported as a bad token", async () => {
+  const { liveHttp } = await import("./util");
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response('{"message":"API rate limit exceeded"}', {
+      status: 403,
+      headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(NOW / 1000) + 600) },
+    })) as typeof fetch;
+  try {
+    await assert.rejects(liveHttp("https://api.github.com/repos/a/b"), (e: Error) => {
+      assert.match(e.message, /rate limit is used up/);
+      assert.match(e.message, /Adding a token raises the limit/);
+      assert.doesNotMatch(e.message, /rejected the token/);
+      return true;
+    });
+    await assert.rejects(liveHttp("https://api.github.com/repos/a/b", { headers: { Authorization: "Bearer x" } }), (e: Error) => !/Adding a token/.test(e.message));
+  } finally {
+    globalThis.fetch = real;
+  }
+});
