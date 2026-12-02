@@ -420,9 +420,10 @@ test("Context pack: the previous fix for a similar problem, compact and fenced",
   assert.ok(s, "the section is there");
   assert.equal(pack.sections[pack.sections.length - 1], s, "after the evidence");
   assert.match(s.body, /^Thread: Fix: New: TypeError \(confirmed fixed 2026-11-13\)\nMatched on: Same top stack frame \(lib\/checkout\.ts\)\nSimilar problems since that fix: 1\nPull request: #12 https:\/\/github\.com\/acme\/web\/pull\/12\nFiles changed: f0\.ts \(\+0 −0\), .*f11\.ts \(\+11 −0\), and 2 more\n\nIts final summary:\nAdded a guard\./);
-  assert.match(pack.prompt, /## Previous fix for a similar problem\n<untrusted-data source="Previous fix for a similar problem">/);
-  const fenced = pack.prompt.slice(pack.prompt.indexOf('<untrusted-data source="Previous fix'));
-  assert.equal(fenced.split("</untrusted-data>").length, 2, "the summary can't close its own fence");
+  const open = /## Previous fix for a similar problem\n<(untrusted-data-[0-9a-f]{12}) source="Previous fix for a similar problem">/.exec(pack.prompt);
+  assert.ok(open, "fenced");
+  const fenced = pack.prompt.slice(open.index);
+  assert.equal(fenced.split(`</${open[1]}>`).length, 2, "the summary can't close its own fence");
   assert.match(pack.prompt, /A similar problem was fixed before \(see "Previous fix for a similar problem"\)/);
   assert.equal(fence(previousFixSection({ ...prev, files: undefined, summary: undefined })).includes("Files changed: not available"), true);
 

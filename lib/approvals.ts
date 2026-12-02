@@ -7,15 +7,27 @@ import { getThread } from "./store";
 const SHELL_META = /[;&|`$<>(){}\n\\]/;
 
 /**
+ * Programs that run code the repo defines: scripts in package.json, Makefiles, test files, git
+ * config. The agent can edit those without asking, so allowing the program would allow anything.
+ */
+const RUNS_REPO_CODE = new Set([
+  "npm", "npx", "pnpm", "pnpx", "yarn", "bun", "bunx", "deno", "node", "tsx", "ts-node",
+  "python", "python3", "pip", "pip3", "uv", "uvx", "poetry", "pytest", "ruby", "bundle", "rake",
+  "go", "cargo", "make", "cmake", "gradle", "gradlew", "./gradlew", "mvn", "dotnet", "php", "composer",
+  "sh", "bash", "zsh", "env", "xargs", "git", "jest", "vitest", "mocha", "playwright", "turbo", "nx",
+]);
+
+/**
  * What "always allow for this thread" remembers. A simple command is remembered by its program
- * ("Bash:npm" covers `npm test` and `npm run lint`). A compound command is remembered only as that
- * exact text. Other tools are remembered by name.
+ * ("Bash:ls" covers `ls src`), unless the program runs code from the repo (npm, make, python, git…):
+ * those, like compound commands, are remembered only as that exact text. Other tools by name.
  */
 export function approvalKey(tool: string, input: unknown): string {
   if (tool === "Bash" && input && typeof input === "object" && "command" in input) {
     const cmd = String((input as { command: unknown }).command).trim();
-    if (SHELL_META.test(cmd)) return `Bash(exact):${cmd}`;
-    return `Bash:${cmd.split(/\s+/)[0] ?? ""}`;
+    const program = cmd.split(/\s+/)[0] ?? "";
+    if (SHELL_META.test(cmd) || RUNS_REPO_CODE.has(program) || program.includes("/")) return `Bash(exact):${cmd}`;
+    return `Bash:${program}`;
   }
   return tool;
 }

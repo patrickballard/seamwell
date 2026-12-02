@@ -98,8 +98,10 @@ export async function refreshPr(t: Thread): Promise<Thread> {
   const cwd = fs.existsSync(t.worktreePath) ? t.worktreePath : t.repoPath;
   const [s, c] = await Promise.all([fetchStatus(t.pr, cwd), fetchComments(t.pr, cwd)]);
   // A failed comment fetch keeps the last list, like CI does.
-  const pending = c.error ? (t.pr.comments?.pending ?? []) : pendingComments(c.items, t.pr.addressed).map((x) => x.id);
-  const pr = { ...t.pr, state: s.state, ci: s.ci, head: s.head, autoMerge: s.autoMerge, comments: { pending, ...(c.error ? { error: c.error } : {}) } };
+  const open = c.error ? undefined : pendingComments(c.items, t.pr.addressed);
+  const pending = open ? open.map((x) => x.id) : (t.pr.comments?.pending ?? []);
+  const trusted = open ? open.filter((x) => x.trusted).map((x) => x.id) : (t.pr.comments?.trusted ?? []);
+  const pr = { ...t.pr, state: s.state, ci: s.ci, head: s.head, autoMerge: s.autoMerge, comments: { pending, trusted, ...(c.error ? { error: c.error } : {}) } };
   // Only write when something changed: every write moves the thread to the top of the list.
   if (JSON.stringify(pr) === JSON.stringify(t.pr)) return t;
   return update(t.id, { pr }) ?? t;
@@ -360,6 +362,7 @@ export function startThread(thread: Thread, prompt: string, origin: string, setu
   prepareWorktree({
     repo: thread.repoPath,
     worktree: thread.worktreePath,
+    base: thread.baseRef,
     signal: ac.signal,
     onStep: (s) => record(id, { kind: s.ok ? "status" : "error", text: s.detail ? `${s.text}\n${s.detail}` : s.text }),
   })

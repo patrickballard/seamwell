@@ -84,7 +84,7 @@ function vercel(url: string, now: number): any {
       { type: "stderr", payload: { text: "Error: Command \"next build\" exited with 1" } },
     ];
   }
-  if (!url.includes("/v6/deployments")) throw new Error(`No Vercel fixture for ${url}`);
+  if (!url.includes("/v7/deployments")) throw new Error(`No Vercel fixture for ${url}`);
   const r = rng(11);
   const deployments: any[] = [];
   for (let i = 0; i < 18; i++) {

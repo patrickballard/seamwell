@@ -7,7 +7,7 @@ import { DAY, ago, dailyBuckets, fmtInt } from "../util";
 const API = "https://api.vercel.com";
 
 const DEPLOYMENTS = obj({
-  deployments: arr(obj({ uid: "string", created: "number", url: "string", target: opt("string"), state: opt("string"), readyState: opt("string") })),
+  deployments: arr(obj({ uid: "string", created: "number", url: opt("string"), target: opt("string"), state: opt("string"), readyState: opt("string") })),
 });
 
 const STATE: Record<string, { label: string; tone: Tone }> = {
@@ -17,7 +17,12 @@ const STATE: Record<string, { label: string; tone: Tone }> = {
   INITIALIZING: { label: "Starting", tone: "info" },
   QUEUED: { label: "Queued", tone: "info" },
   CANCELED: { label: "Canceled", tone: "neutral" },
+  BLOCKED: { label: "Blocked", tone: "warn" },
+  DELETED: { label: "Deleted", tone: "neutral" },
 };
+
+/** The deployment's address. Vercel leaves `url` empty while a deployment is still uploading. */
+const link = (d: any): string => d.inspectorUrl ?? (d.url ? `https://${d.url}` : "https://vercel.com/dashboard");
 
 const state = (d: any): string => d.state ?? d.readyState ?? "UNKNOWN";
 const ref = (d: any): string => d.meta?.githubCommitRef ?? d.meta?.gitlabCommitRef ?? d.meta?.bitbucketCommitRef ?? "unknown branch";
@@ -45,7 +50,7 @@ export const vercel: Connector = {
     const res = expectShape(
       "Vercel",
       "deployments list",
-      await http(`${API}/v6/deployments?${q}`, { headers: { Authorization: `Bearer ${cfg.token}` } }),
+      await http(`${API}/v7/deployments?${q}`, { headers: { Authorization: `Bearer ${cfg.token}` } }),
       DEPLOYMENTS,
     );
     const deps: any[] = (res.deployments ?? []).sort((a: any, b: any) => b.created - a.created);
@@ -75,9 +80,9 @@ export const vercel: Connector = {
         id: `vc-${d.uid}`,
         tone: production ? "bad" : "warn",
         title: `${production ? "Production deploy" : "Preview build"} failed on ${ref(d)}`,
-        detail: message(d) || d.url,
+        detail: message(d) || d.url || d.uid,
         at: d.created,
-        href: d.inspectorUrl ?? `https://${d.url}`,
+        href: link(d),
         refs: { sha: sha(d), branch: ref(d) },
         kind: production ? "vercel.prod-failed" : "vercel.preview-failed",
         signal: deploySignal(production, ref(d)),
@@ -89,9 +94,9 @@ export const vercel: Connector = {
         id: `vc-${prod.uid}`,
         tone: "info",
         title: "Production deploy is live",
-        detail: `${message(prod) || prod.url}${sha(prod) ? ` · ${sha(prod)!.slice(0, 7)}` : ""}`,
+        detail: `${message(prod) || prod.url || prod.uid}${sha(prod) ? ` · ${sha(prod)!.slice(0, 7)}` : ""}`,
         at: prod.created,
-        href: prod.inspectorUrl ?? `https://${prod.url}`,
+        href: link(prod),
         refs: { sha: sha(prod), branch: ref(prod) },
         kind: "vercel.live",
       });
@@ -110,7 +115,7 @@ export const vercel: Connector = {
           ok: state(d) === "READY",
           sha: sha(d),
           message: message(d) || undefined,
-          url: `https://${d.url}`,
+          url: d.url ? `https://${d.url}` : link(d),
           href: inspector,
           project: { id: cfg.project, name: name ?? d.name, account: team, href: team && name ? `https://vercel.com/${team}/${name}` : undefined },
         };
@@ -125,9 +130,9 @@ export const vercel: Connector = {
           id: "prod",
           label: "Production",
           value: prodState?.label ?? "No deploys",
-          sub: prod ? `${ago(prod.created, now)} · ${message(prod) || prod.url}` : "None in the last 7 days",
+          sub: prod ? `${ago(prod.created, now)} · ${message(prod) || prod.url || prod.uid}` : "None in the last 7 days",
           tone: prodState?.tone ?? "neutral",
-          href: prod ? `https://${prod.url}` : undefined,
+          href: prod ? (prod.url ? `https://${prod.url}` : link(prod)) : undefined,
         },
         {
           id: "deploys",

@@ -109,7 +109,8 @@ if (demo) {
   // A scripted agent, so Fix with agent can be tried end to end without spending anything.
   env.SEAMWELL_DEMO_AGENT = path.join(here, "demo-agent.cjs");
   env.SEAMWELL_SECRETS = "file";
-  env.SEAMWELL_DATA = path.join(os.tmpdir(), "seamwell-demo");
+  // In your home folder, not the shared temp folder, where another user could plant links in it first.
+  env.SEAMWELL_DATA = path.join(os.homedir(), ".seamwell-demo");
 }
 
 console.log(`\n  Seamwell ${pkg.version}${demo ? " (demo data)" : ""}`);

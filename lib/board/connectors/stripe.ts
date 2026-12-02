@@ -30,13 +30,44 @@ export function isSpike(perDay: number, usualPerDay: number) {
   return perDay >= Math.max(3, usualPerDay * 3);
 }
 
-/** Monthly value of one subscription item, in the price's minor unit. Ignores discounts and metered usage. */
-export function monthlyAmount(item: any): number {
+const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v ? Number(v) : 0);
+
+/**
+ * What a tiered price charges for `qty`: in "volume" mode every unit is priced at the tier the
+ * quantity falls in; in "graduated" mode each tier prices its own slice. Plus each tier's flat fee.
+ */
+export function tieredTotal(price: any, qty: number): number {
+  const tiers: any[] = price?.tiers ?? [];
+  const unit = (t: any) => num(t.unit_amount ?? t.unit_amount_decimal);
+  const flat = (t: any) => num(t.flat_amount ?? t.flat_amount_decimal);
+  if (price?.tiers_mode === "volume") {
+    const t = tiers.find((x) => x.up_to == null || qty <= x.up_to) ?? tiers[tiers.length - 1];
+    return t ? unit(t) * qty + flat(t) : 0;
+  }
+  let total = 0;
+  let from = 0;
+  for (const t of tiers) {
+    if (qty <= from) break;
+    const to = t.up_to == null ? qty : Math.min(qty, t.up_to);
+    total += unit(t) * (to - from) + flat(t);
+    from = to;
+  }
+  return total;
+}
+
+/**
+ * Monthly value of one subscription item, in the price's minor unit. Ignores discounts and metered
+ * usage. A tiered price needs its tiers, which lists don't include: pass them in `tiered`.
+ */
+export function monthlyAmount(item: any, tiered?: Map<string, any>): number {
   const price = item.price ?? item.plan;
   const rec = price?.recurring ?? (price?.interval ? { interval: price.interval, interval_count: price.interval_count } : null);
   if (!rec || rec.usage_type === "metered") return 0;
-  const unit = price.unit_amount ?? (price.unit_amount_decimal ? Number(price.unit_amount_decimal) : price.amount ?? 0);
-  const total = unit * (item.quantity ?? 1);
+  const qty = item.quantity ?? 1;
+  const full = price.billing_scheme === "tiered" ? (tiered?.get(price.id) ?? price) : null;
+  const total = full
+    ? tieredTotal(full, qty)
+    : (price.unit_amount ?? (price.unit_amount_decimal ? Number(price.unit_amount_decimal) : price.amount ?? 0)) * qty;
   const every = rec.interval_count || 1;
   const perMonth = { day: 365 / 12, week: 52 / 12, month: 1, year: 1 / 12 }[rec.interval as "day" | "week" | "month" | "year"] ?? 0;
   return (total * perMonth) / every;
@@ -46,11 +77,13 @@ export const stripe: Connector = {
   id: "stripe",
   label: "Stripe",
   setup:
-    "Create a restricted key with Read access to Charges and Subscriptions only. A test-mode key works too and shows a test badge.",
+    "Create a restricted key with Read access to Charges and Subscriptions only (and Prices, if you use tiered pricing). A test-mode key works too and shows a test badge.",
   docsUrl: "https://dashboard.stripe.com/apikeys",
   fields: [{ key: "key", label: "Restricted key", secret: true, placeholder: "rk_live_… or rk_test_…" }],
 
   async fetch(cfg, http, now): Promise<FetchResult> {
+    // A live secret key can refund, cancel and pay out. Seamwell only reads, so it never needs one.
+    if (/^sk_live_/.test(cfg.key ?? "")) throw new Error("That's a live secret key, which can move money. Create a restricted key (rk_live_…) with read access to Charges and Subscriptions instead.");
     const since7 = Math.floor((now - 7 * DAY) / 1000);
     const [subs, charges] = await Promise.all([
       listAll(http, "/subscriptions", { status: "active" }, cfg.key),
@@ -59,12 +92,27 @@ export const stripe: Connector = {
     expectShape("Stripe", "subscriptions list", subs.data, SUBSCRIPTIONS);
     expectShape("Stripe", "charges list", charges.data, CHARGES);
 
+    // Tiered prices come without their tiers in a list, so fetch those prices on their own.
+    const tieredIds = [
+      ...new Set(subs.data.flatMap((s: any) => (s.items?.data ?? []).map((i: any) => i.price).filter((p: any) => p?.billing_scheme === "tiered" && !p.tiers).map((p: any) => p.id))),
+    ].slice(0, 20) as string[];
+    const tiered = new Map<string, any>();
+    let tiersMissing = 0;
+    await Promise.all(
+      tieredIds.map((id) =>
+        http(`${API}/prices/${encodeURIComponent(id)}?expand[]=tiers`, { headers: { Authorization: `Bearer ${cfg.key}` } })
+          .then((p: any) => (Array.isArray(p?.tiers) ? tiered.set(id, p) : tiersMissing++))
+          // The key may not be allowed to read prices: say MRR leaves them out rather than fail.
+          .catch(() => tiersMissing++),
+      ),
+    );
+
     // MRR per currency; show the largest.
     const mrr = new Map<string, number>();
     for (const s of subs.data) {
       for (const item of s.items?.data ?? []) {
         const cur = (item.price?.currency ?? s.currency ?? "usd").toLowerCase();
-        mrr.set(cur, (mrr.get(cur) ?? 0) + monthlyAmount(item));
+        mrr.set(cur, (mrr.get(cur) ?? 0) + monthlyAmount(item, tiered));
       }
     }
     const [mrrCur, mrrVal] = [...mrr.entries()].sort((a, b) => b[1] - a[1])[0] ?? ["usd", 0];
@@ -130,7 +178,7 @@ export const stripe: Connector = {
           id: "mrr",
           label: "MRR",
           value: fmtMoney(mrrVal, mrrCur),
-          sub: `${fmtInt(subs.data.length)}${subs.truncated ? "+" : ""} active subscriptions · before discounts`,
+          sub: `${fmtInt(subs.data.length)}${subs.truncated ? "+" : ""} active subscriptions · before discounts${tiersMissing ? " · tiered prices not included (the key can't read prices)" : ""}`,
         },
         {
           id: "revenue",

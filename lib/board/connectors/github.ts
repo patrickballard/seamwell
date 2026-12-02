@@ -5,6 +5,8 @@ import type { Connector, FetchResult, Reading } from "../types";
 import { DAY, dailyBuckets, fmtInt, plural, seg } from "../util";
 
 const API = "https://api.github.com";
+/** The most runs GitHub reports in total_count for a list filtered by date. */
+const RUN_COUNT_CAP = 2500;
 
 const REPO = obj({ default_branch: "string", html_url: "string" });
 const PULLS = arr(obj({ number: "number", title: "string", created_at: "date", html_url: "string", draft: opt("boolean") }));
@@ -13,9 +15,10 @@ const RUNS = obj({
   workflow_runs: arr(
     obj({
       id: "number",
-      name: "string",
+      // Both can be null, per GitHub's API description.
+      name: opt("string"),
       head_branch: opt("string"),
-      status: "string",
+      status: opt("string"),
       conclusion: opt("string"),
       created_at: "date",
       html_url: "string",
@@ -60,7 +63,9 @@ export const github: Connector = {
         expectShape("GitHub", "workflow runs list", r, RUNS),
       ),
     ]);
-    const page: any[] = runsRes.workflow_runs ?? [];
+    // A run's name can be null; fall back to its workflow file.
+    const named = (r: any) => ({ ...r, name: r.name ?? r.path?.split("/").pop() ?? "Workflow" });
+    const page: any[] = (runsRes.workflow_runs ?? []).map(named);
     // Busy repos have more runs than one page holds; the API still reports the true total.
     const runTotal: number = typeof runsRes.total_count === "number" ? runsRes.total_count : page.length;
     const runsTruncated = runTotal > page.length;
@@ -68,20 +73,27 @@ export const github: Connector = {
     const openBranches = new Set<string>(pulls.map((p: any) => p.head?.ref).filter(Boolean));
     const defaultBranch: string = repo.default_branch;
 
-    // In a busy repo the latest 100 runs can cover only a few hours, so a workflow that last ran on
-    // the default branch days ago would be missed. Fetch that branch's own runs as well.
+    // Busy repos need a second look, in parallel. The latest 100 runs can cover only a few hours, so a
+    // workflow that last ran on the default branch days ago would be missed: fetch that branch's runs.
+    // And the pull requests list starts with the newest, so fetch the oldest ones for the waiting list.
+    const since = new Date(now - 7 * DAY).toISOString().slice(0, 10);
+    const [onDefault, oldest] = await Promise.all([
+      runsTruncated && defaultBranch
+        ? http(`${base}/actions/runs?branch=${encodeURIComponent(defaultBranch)}&status=completed&per_page=100&created=>=${since}`, { headers }).then((r) =>
+            expectShape("GitHub", "workflow runs list", r, RUNS),
+          )
+        : null,
+      prsTruncated
+        ? http(`${base}/pulls?state=open&sort=created&direction=asc&per_page=30`, { headers }).then((r) => expectShape("GitHub", "pull requests list", r, PULLS))
+        : null,
+    ]);
     let runs = page;
-    if (runsTruncated && defaultBranch) {
-      const since = new Date(now - 7 * DAY).toISOString().slice(0, 10);
-      const onDefault = expectShape(
-        "GitHub",
-        "workflow runs list",
-        await http(`${base}/actions/runs?branch=${encodeURIComponent(defaultBranch)}&status=completed&per_page=100&created=>=${since}`, { headers }),
-        RUNS,
-      );
+    if (onDefault) {
       const seen = new Set(page.map((r) => r.id));
-      runs = [...page, ...(onDefault.workflow_runs ?? []).filter((r: any) => !seen.has(r.id))];
+      runs = [...page, ...(onDefault.workflow_runs ?? []).filter((r: any) => !seen.has(r.id)).map(named)];
     }
+    const seenPr = new Set(pulls.map((p: any) => p.number));
+    const known = [...pulls, ...(oldest ?? []).filter((p: any) => !seenPr.has(p.number))];
 
     // CI health: the latest completed run of each workflow on the default branch.
     const latestOnDefault = new Map<string, any>();
@@ -109,7 +121,7 @@ export const github: Connector = {
 
     const drafts = pulls.filter((p: any) => p.draft).length;
     const awaiting = pulls.filter((p: any) => !p.draft && (p.requested_reviewers?.length ?? 0) > 0).length;
-    const stale = pulls
+    const stale = known
       .filter((p: any) => !p.draft && now - Date.parse(p.created_at) > 5 * DAY)
       .sort((a: any, b: any) => Date.parse(a.created_at) - Date.parse(b.created_at));
 
@@ -134,7 +146,7 @@ export const github: Connector = {
           id: "prs",
           label: "Open pull requests",
           value: `${fmtInt(pulls.length)}${prsTruncated ? "+" : ""}`,
-          sub: `${fmtInt(awaiting)} awaiting review${drafts ? ` · ${plural(drafts, "draft")}` : ""}`,
+          sub: `${prsTruncated ? "Newest 100: " : ""}${fmtInt(awaiting)} awaiting review${drafts ? ` · ${plural(drafts, "draft")}` : ""}`,
           href: `${repo.html_url}/pulls`,
         },
         {
@@ -148,7 +160,8 @@ export const github: Connector = {
         {
           id: "runs",
           label: "Workflow runs, 7 days",
-          value: fmtInt(runTotal),
+          // GitHub stops counting date-filtered runs at 2,500.
+          value: `${fmtInt(runTotal)}${runTotal >= RUN_COUNT_CAP ? "+" : ""}`,
           sub: runsTruncated
             ? `${page.filter((r) => r.conclusion === "failure").length} failed in the latest ${page.length}`
             : `${page.filter((r) => r.conclusion === "failure").length} failed`,

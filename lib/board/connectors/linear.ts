@@ -59,7 +59,7 @@ export const linear: Connector = {
       body: JSON.stringify({
         query: QUERY,
         variables: {
-          open: { ...team, ...urgentOrHigh, state: { type: { nin: ["completed", "canceled"] } } },
+          open: { ...team, ...urgentOrHigh, state: { type: { nin: ["completed", "canceled", "duplicate"] } } },
           closed: { ...team, ...urgentOrHigh, or: [{ completedAt: { gt: weekAgo } }, { canceledAt: { gt: weekAgo } }] },
           started: { ...team, state: { type: { eq: "started" } } },
           created: { ...team, createdAt: { gte: sixDaysAgo } },

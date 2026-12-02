@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { SAFE_GIT, checkGitLink } from "./git-safe";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -21,7 +22,8 @@ const SEAMWELL_ID = {
 };
 
 function g(cwd: string, args: string[], opts: { env?: Record<string, string>; input?: string } = {}): string {
-  return execFileSync("git", args, {
+  checkGitLink(cwd);
+  return execFileSync("git", [...SAFE_GIT, ...args], {
     cwd,
     env: { ...process.env, ...opts.env },
     input: opts.input,

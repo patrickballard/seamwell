@@ -176,8 +176,9 @@ export const replicate: Connector = {
     }
 
     const at = (p: any) => time(p.completed_at) ?? Date.parse(p.created_at);
-    const terminal = (p: any) => p.status === "succeeded" || p.status === "failed";
-    const failed = (p: any) => p.status === "failed";
+    // "aborted": stopped before it ran (a deadline passed, say). It produced nothing, so it counts as failed.
+    const terminal = (p: any) => p.status === "succeeded" || p.status === "failed" || p.status === "aborted";
+    const failed = (p: any) => p.status === "failed" || p.status === "aborted";
     const recent = (p: any) => now - Date.parse(p.created_at) < DAY;
     /** Failed and finished counts, last 24 hours and before. Canceled predictions count as neither. */
     function rates(preds: any[]) {
@@ -384,13 +385,13 @@ function hourlyRuns(preds: any[], now: number, usual: number | null) {
   const end = Math.floor(now / HOUR) * HOUR;
   const buckets = new Map<number, { n: number; failed: number }>();
   for (const p of preds) {
-    if (p.status !== "succeeded" && p.status !== "failed") continue;
+    if (p.status !== "succeeded" && p.status !== "failed" && p.status !== "aborted") continue;
     const t = time(p.completed_at) ?? Date.parse(p.created_at);
     if (t >= end || end - t > 2 * DAY) continue;
     const h = Math.floor(t / HOUR) * HOUR;
     const b = buckets.get(h) ?? { n: 0, failed: 0 };
     b.n++;
-    if (p.status === "failed") b.failed++;
+    if (p.status === "failed" || p.status === "aborted") b.failed++;
     buckets.set(h, b);
   }
   return windowRuns([...buckets].map(([h, b]) => ({ end: h + HOUR, ...b })), usual);

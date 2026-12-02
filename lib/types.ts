@@ -158,7 +158,8 @@ export interface PullRequest {
   /** Set while GitHub's auto-merge is on for this PR. */
   autoMerge?: { method?: MergeMethod } | null;
   /** Unresolved review threads and comments the agent hasn't been sent yet. */
-  comments?: { pending: string[]; error?: string };
+  /** `trusted`: the pending ones written only by people with write access, which Watch PR may send on its own. */
+  comments?: { pending: string[]; trusted?: string[]; error?: string };
   /** Review comments already sent to the agent (ids). */
   addressed?: string[];
 }

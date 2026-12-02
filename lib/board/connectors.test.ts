@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import * as config from "./config";
-import { monthlyAmount } from "./connectors/stripe";
+import { monthlyAmount, tieredTotal } from "./connectors/stripe";
 import { DEMO_CONFIG, demoHttp } from "./fixtures";
 import { CONNECTORS, mergeInbox, runConnector } from "./service";
 import { DAY, HOUR, dailyBuckets } from "./util";
@@ -84,6 +84,23 @@ test("GitHub: in a busy repo, main's CI covers the week, not just the latest pag
   };
   await runConnector(byId.github, { repo: "busy/repo" }, quiet, NOW);
   assert.equal(urls.length, 3);
+});
+
+test("GitHub: past 100 open pull requests, the waiting list starts from the real oldest", async () => {
+  const pr = (n: number, daysOld: number) => ({ number: n, title: `PR ${n}`, draft: false, user: { login: "u" }, created_at: new Date(NOW - daysOld * DAY).toISOString(), html_url: `#${n}`, requested_reviewers: [], head: { ref: `b${n}`, sha: `s${n}` } });
+  const http = async (url: string) => {
+    if (url.endsWith("/repos/big/repo")) return { default_branch: "main", html_url: "https://github.com/big/repo" };
+    // Newest first by default; the oldest are years old and only show up when asked for.
+    if (url.includes("direction=asc")) return [pr(1, 1800), pr(2, 1700), pr(3, 1600)];
+    if (url.includes("/pulls")) return Array.from({ length: 100 }, (_, i) => pr(1000 - i, i / 10));
+    return { total_count: 2500, workflow_runs: [] };
+  };
+  const s = await runConnector(byId.github, { repo: "big/repo" }, http, NOW);
+  assert.equal(s.ok, true, s.error);
+  const waiting = s.items.find((i) => i.id === "gh-prs-stale")!;
+  assert.match(waiting.detail!, /^Oldest: #1 PR 1 · #2 PR 2 · #3 PR 3$/);
+  assert.match(metric(s, "prs").sub!, /^Newest 100: /);
+  assert.equal(metric(s, "runs").value, "2,500+", "GitHub's count stops at 2,500");
 });
 
 test("GitHub: a malformed repository name is a readable error", async () => {
@@ -235,4 +252,33 @@ test("A used-up GitHub rate limit isn't reported as a bad token", async () => {
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("Stripe: tiered prices, volume and graduated, fetched on their own", async () => {
+  const tiers = [{ up_to: 10, unit_amount: 1000, flat_amount: null }, { up_to: null, unit_amount: 800, flat_amount: 500 }];
+  assert.equal(tieredTotal({ tiers_mode: "volume", tiers }, 12), 12 * 800 + 500);
+  assert.equal(tieredTotal({ tiers_mode: "volume", tiers }, 4), 4 * 1000);
+  assert.equal(tieredTotal({ tiers_mode: "graduated", tiers }, 12), 10 * 1000 + 2 * 800 + 500);
+  assert.equal(tieredTotal({ tiers_mode: "graduated", tiers: [{ up_to: 5, unit_amount_decimal: "250.5" }] }, 2), 501);
+
+  const item = { quantity: 12, price: { id: "price_t", billing_scheme: "tiered", currency: "usd", recurring: { interval: "month", interval_count: 1 } } };
+  const urls: string[] = [];
+  const http = async (url: string) => {
+    urls.push(url);
+    if (url.includes("/prices/price_t")) return { id: "price_t", tiers_mode: "volume", tiers };
+    if (url.includes("/subscriptions")) return { data: [{ id: "sub_1", items: { data: [item] } }], has_more: false };
+    return { data: [], has_more: false };
+  };
+  const s = await runConnector(byId.stripe, { key: "rk_test_x" }, http, NOW);
+  assert.equal(s.ok, true, s.error);
+  assert.equal(metric(s, "mrr").value, "$101.00");
+  assert.ok(urls.some((u) => u.endsWith("/prices/price_t?expand[]=tiers")));
+
+  // A key that can't read prices: MRR says so instead of counting them as nothing without a word.
+  const denied = async (url: string) => {
+    if (url.includes("/prices/")) throw new Error("403");
+    return http(url);
+  };
+  const d = await runConnector(byId.stripe, { key: "rk_test_x" }, denied, NOW);
+  assert.match(metric(d, "mrr").sub!, /tiered prices not included/);
 });

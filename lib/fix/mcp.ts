@@ -51,6 +51,9 @@ export function serviceServer(id: ServiceId, cfg: Record<string, string>): McpSe
       };
     }
     case "stripe":
+      // The agent gets every tool the key allows, so only a restricted key (read-only, if made as the
+      // setup says) is ever mounted: never a secret key, which could refund or cancel.
+      if (!/^rk_(live|test)_/.test(cfg.key ?? "")) return null;
       // Stripe's hosted server stops taking plain restricted keys in December 2026, so run the local one.
       return {
         type: "stdio",
@@ -78,7 +81,7 @@ export function serviceNote(id: ServiceId): string {
     case "sentry":
       return "Runs npx @sentry/mcp-server@0.51.0 with your Sentry token";
     case "stripe":
-      return "Runs npx @stripe/mcp@0.3.4 with your restricted key";
+      return "Runs npx @stripe/mcp@0.3.4 with your restricted key (never a secret key)";
     case "posthog":
       return "PostHog's hosted MCP server; the key needs the MCP Server scope preset";
     case "vercel":

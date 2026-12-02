@@ -67,7 +67,7 @@ export const lemonsqueezy: Connector = {
   id: "lemonsqueezy",
   label: "Lemon Squeezy",
   setup:
-    "Create an API key in Settings › API. Lemon Squeezy keys can't be limited to read access, so Seamwell only sends GET requests with it. A test-mode key works too and shows a test badge.",
+    "Lemon Squeezy stops taking sign-ups and shuts down on March 31, 2027. Create an API key in Settings › API. Lemon Squeezy keys can't be limited to read access, so Seamwell only sends GET requests with it. A test-mode key works too and shows a test badge.",
   docsUrl: "https://app.lemonsqueezy.com/settings/api",
   fields: [
     { key: "key", label: "API key", secret: true },

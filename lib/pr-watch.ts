@@ -37,18 +37,22 @@ export async function sendFixCi(t: Thread, origin: string): Promise<string[]> {
 }
 
 /** Sends every review comment the agent hasn't seen yet as one follow-up. Returns how many. */
-export async function sendComments(t: Thread, origin: string): Promise<number> {
+export async function sendComments(t: Thread, origin: string, opts: { trustedOnly?: boolean } = {}): Promise<number> {
   if (!t.pr || t.pr.state !== "open") throw new PrError("There's no open pull request.", 409);
   const { items, error } = await fetchComments(t.pr, t.worktreePath);
   if (error) throw new PrError(`Couldn't read the review comments: ${error}`, 502);
-  const pending = pendingComments(items, t.pr.addressed);
+  // On its own, Watch PR only sends comments from people with write access: on a public repo anyone
+  // can comment, and the agent acts on what it's sent. Others wait for you to send them.
+  const pending = pendingComments(items, t.pr.addressed).filter((c) => !opts.trustedOnly || c.trusted);
   if (!pending.length) throw new PrError("There are no new review comments.", 409);
   runTurn(t, addressCommentsPrompt(t.pr, pending), origin);
   const cur = getThread(t.id) ?? t;
   // Keep the list bounded: only ids still on the PR matter.
   const live = new Set(items.map((c) => c.id));
   const addressed = [...(cur.pr?.addressed ?? []).filter((id) => live.has(id)), ...pending.map((c) => c.id)];
-  update(t.id, { pr: { ...cur.pr!, addressed, comments: { pending: [] } } });
+  const sent = new Set(pending.map((c) => c.id));
+  const left = pendingComments(items, t.pr.addressed).filter((c) => !sent.has(c.id));
+  update(t.id, { pr: { ...cur.pr!, addressed, comments: { pending: left.map((c) => c.id), trusted: left.filter((c) => c.trusted).map((c) => c.id) } } });
   return pending.length;
 }
 
@@ -102,7 +106,7 @@ export function nextAction(t: Thread): { action: "ci" | "comments" | "capped" | 
   if (t.pr && watch.prNumber !== t.pr.number) watch = { ...watch, prNumber: t.pr.number, attempts: 0 };
   const key = ciKey(t);
   const seen = new Set([...(watch.seen ?? []), ...(t.pr?.addressed ?? [])]);
-  const fresh = (t.pr?.comments?.pending ?? []).filter((id) => !seen.has(id));
+  const fresh = (t.pr?.comments?.trusted ?? []).filter((id) => !seen.has(id));
   const wanted = key && key !== watch.ciKey ? "ci" : fresh.length ? "comments" : null;
   if (wanted && watch.attempts >= MAX_ATTEMPTS) return { action: "capped", watch, key, fresh };
   return { action: wanted, watch, key, fresh };
@@ -147,7 +151,7 @@ export async function checkThread(t: Thread, origin: string): Promise<"ci" | "co
   });
   try {
     if (action === "ci") await sendFixCi(t, origin);
-    else await sendComments(t, origin);
+    else await sendComments(t, origin, { trustedOnly: true });
   } catch (e) {
     const cur = getThread(t.id)!;
     // Don't retry the same thing every minute: it waits for the next new failure or comment.

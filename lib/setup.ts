@@ -25,6 +25,35 @@ export interface SetupOptions {
   /** Extra environment for commands (tests use it to hide package managers). */
   env?: Record<string, string | undefined>;
   platform?: NodeJS.Platform;
+  /** The commit the thread started from. Install files that differ from it aren't run. */
+  base?: string;
+}
+
+/** Files whose contents decide what setup runs: the setup script, and what package managers read. */
+const RUNS_CODE = new Set([
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  ".pnpmfile.cjs",
+  "yarn.lock",
+  ".yarnrc",
+  ".yarnrc.yml",
+  "bun.lock",
+  "bun.lockb",
+  "bunfig.toml",
+  ".npmrc",
+]);
+
+/**
+ * Setup files in the worktree that differ from `base`. A fork or a reopened thread starts from the
+ * agent's own work, and installing runs whatever those files say, outside any approval.
+ */
+export async function changedSetupFiles(worktree: string, base: string): Promise<string[]> {
+  const out = (args: string[]) => git(worktree, args).then((s) => s.split("\n").filter(Boolean));
+  const [tracked, untracked] = await Promise.all([out(["diff", "--name-only", base, "--"]), out(["ls-files", "--others", "--exclude-standard"])]);
+  return [...new Set([...tracked, ...untracked])].filter((f) => f.startsWith(".seamwell/") || RUNS_CODE.has(path.basename(f))).sort();
 }
 
 const ENV_FILE = /^\.env(\..+)?$/;
@@ -190,6 +219,22 @@ export async function prepareWorktree(o: SetupOptions): Promise<{ aborted: boole
     o.onStep({ ok: false, text: `Couldn't copy environment files: ${e instanceof Error ? e.message : String(e)}` });
   }
   if (o.signal?.aborted) return { aborted: true };
+  if (o.base) {
+    let changed: string[];
+    try {
+      changed = await changedSetupFiles(o.worktree, o.base);
+    } catch (e) {
+      changed = [`(couldn't compare: ${e instanceof Error ? e.message.split("\n")[0] : String(e)})`];
+    }
+    if (changed.length) {
+      const list = changed.slice(0, 5).join(", ") + (changed.length > 5 ? ` and ${changed.length - 5} more` : "");
+      o.onStep({
+        ok: false,
+        text: `Didn't install dependencies or run .seamwell/setup.sh: ${list} changed since this thread started, possibly by the agent, and installing would run them. Run setup yourself if you trust the changes.`,
+      });
+      return { aborted: !!o.signal?.aborted };
+    }
+  }
   await dependencies(o);
   if (o.signal?.aborted) return { aborted: true };
   await setupScript(o);

@@ -11,6 +11,10 @@ const config: NextConfig = {
   images: { unoptimized: true },
   outputFileTracingExcludes: { "*": ["node_modules/sharp/**", "node_modules/@img/**"] },
   devIndicators: false,
+  // Another site could load Seamwell in a hidden frame and trick you into clicking its buttons.
+  async headers() {
+    return [{ source: "/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] }];
+  },
 };
 
 export default config;

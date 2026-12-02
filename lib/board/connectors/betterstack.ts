@@ -1,6 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { WEIGHT } from "../impact";
 import type { Connector, FetchResult, Reading, Tone } from "../types";
+
+/** Who acknowledged: Better Stack sends `{ name, email }` (older responses sent a plain string). */
+const who = (v: any): string | undefined =>
+  typeof v === "string" ? v || undefined : v && typeof v === "object" ? (v.name || v.email || undefined) : undefined;
 import { DAY, HOUR, MINUTE, ago, dailyBuckets, fmtInt, seg } from "../util";
 
 const API = "https://uptime.betterstack.com";
@@ -91,7 +95,7 @@ export const betterstack: Connector = {
       const a = m.attributes ?? {};
       const inc = open.find((i) => monitorOf(i) === String(m.id));
       const since = time(inc?.attributes?.started_at) ?? time(a.updated_at) ?? now;
-      const ack = inc?.attributes?.acknowledged_by;
+      const ack = who(inc?.attributes?.acknowledged_by);
       items.push({
         id: `bs-${m.id}`,
         tone: "bad",
@@ -116,7 +120,7 @@ export const betterstack: Connector = {
         id: `bs-inc-${i.id}`,
         tone: acknowledged ? "warn" : "bad",
         title: `Incident: ${a.name ?? a.cause ?? `#${i.id}`}`,
-        detail: [a.cause, acknowledged ? `acknowledged by ${a.acknowledged_by ?? "someone"}` : "not acknowledged", `started ${ago(started, now)}`]
+        detail: [a.cause, acknowledged ? `acknowledged by ${who(a.acknowledged_by) ?? "someone"}` : "not acknowledged", `started ${ago(started, now)}`]
           .filter(Boolean)
           .join(" · "),
         at: started,

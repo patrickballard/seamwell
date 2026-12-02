@@ -133,9 +133,10 @@ test("PR body: the agent's last summary; inbox item and fenced evidence for boar
   const body = prBody({ source: { service: "sentry", itemId: "se-1", title: "TypeError in checkout" } } as Thread, events);
   assert.match(body, /^Cause: priceId was undefined/);
   assert.ok(!body.includes("Looking."), "only the last summary");
-  assert.match(body, /\*\*Inbox item:\*\* TypeError in checkout \(Sentry\)/);
-  assert.ok(body.includes("````text\n## The problem"), "evidence fenced longer than any backtick run inside it");
+  assert.match(body, /\*\*Inbox item:\*\*\n```text\nTypeError in checkout\n```\nFrom Sentry\./);
+  assert.ok(!body.includes("route.ts:18") && !body.includes("@everyone"), "production evidence stays out of the description");
   assert.ok(!body.includes("untrusted-data") && !body.includes("What to do") && !body.includes("Find the cause"));
+  assert.ok(evidenceFrom(task).startsWith("## The problem"));
   assert.equal(evidenceFrom("no pack here"), "");
 
   const plain = prBody({} as Thread, [ev("user", "Rename the button", 1)]);
@@ -276,9 +277,9 @@ test("CI status and the Fix CI prompt come from gh", async () => {
   assert.match(prompt, /CI is failing on this branch's pull request \(#7/);
   assert.match(prompt, /- CI \/ test \(https:\/\/github.com\/acme\/app\/actions\/runs\/123\/job\/9\)/);
   assert.match(prompt, /- deploy \(https:\/\/vercel.com/);
-  assert.match(prompt, /<untrusted-data source="Log tail, run 123">\n.*FAIL lib\/a.test.ts/);
+  assert.match(prompt, /<untrusted-data-[0-9a-f]{12} source="Log tail, run 123">\n.*FAIL lib\/a.test.ts/);
   assert.ok(!prompt.includes("\x1b["), "colour codes stripped");
-  assert.equal((prompt.match(/<\/untrusted-data>/g) ?? []).length, 2, "a log can't close the fence early");
+  assert.equal((prompt.match(/<\/untrusted-data-[0-9a-f]{12}>/g) ?? []).length, 2, "a log can't close the fence early");
   assert.match(prompt, /Don't push/);
   assert.deepEqual(gh.calls[1].args, ["run", "view", "123", "--repo", "acme/app", "--log-failed"]);
 

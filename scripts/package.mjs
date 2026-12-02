@@ -9,6 +9,7 @@
 // bin/seamwell.mjs points Node at them with NODE_PATH.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -39,6 +40,29 @@ copy(path.join(standalone, "node_modules"), path.join(out, "_modules"));
 // Only plain JavaScript may ship: a native binary built here would break on another OS.
 for (const bad of ["sharp", "@img"]) fs.rmSync(path.join(out, "_modules", bad), { recursive: true, force: true });
 fs.writeFileSync(path.join(out, "package.json"), JSON.stringify({ private: true, type: "commonjs" }, null, 2));
+
+// Next.js writes the build folder's absolute path into the server config. It isn't used once
+// packaged (the build folder doesn't exist on anyone else's machine), and it would publish the
+// packager's username, so replace it. Then refuse to ship if any home path is left.
+const home = os.homedir();
+const texts = [];
+const listText = (dir) => {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) listText(p);
+    else if (/\.(js|cjs|mjs|json|html|rsc|txt|map|css)$/.test(e.name)) texts.push(p);
+  }
+};
+listText(out);
+for (const p of texts) {
+  const s = fs.readFileSync(p, "utf8");
+  if (s.includes(root)) fs.writeFileSync(p, s.split(root).join("/seamwell"));
+}
+const leaks = texts.filter((p) => fs.readFileSync(p, "utf8").includes(home)).map((p) => path.relative(out, p));
+if (leaks.length) {
+  console.error(`Refusing to package files that contain your home folder (${home}):\n  ${leaks.join("\n  ")}`);
+  process.exit(1);
+}
 
 const native = [];
 const walk = (dir) => {

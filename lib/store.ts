@@ -20,8 +20,22 @@ const g = globalThis as unknown as { __swStore?: StoreState };
 
 function state(): StoreState {
   if (!g.__swStore) {
-    fs.mkdirSync(EVENTS_DIR, { recursive: true });
+    // Event logs hold prompts, production evidence and what the agent read: for your user only.
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+    try {
+      fs.chmodSync(DATA_DIR, 0o700);
+    } catch {
+      // A data folder you pointed somewhere unusual may not allow it; nothing else depends on it.
+    }
+    fs.mkdirSync(EVENTS_DIR, { recursive: true, mode: 0o700 });
     fs.mkdirSync(WORKTREES_DIR, { recursive: true });
+    // Logs written before this were readable by other users of the computer.
+    try {
+      fs.chmodSync(EVENTS_DIR, 0o700);
+      for (const f of fs.readdirSync(EVENTS_DIR)) fs.chmodSync(path.join(EVENTS_DIR, f), 0o600);
+    } catch {
+      // As above.
+    }
     const threads = new Map<string, Thread>();
     if (fs.existsSync(THREADS_FILE)) {
       for (const t of JSON.parse(fs.readFileSync(THREADS_FILE, "utf8")) as Thread[]) {
@@ -121,7 +135,7 @@ export function appendEvent(id: string, e: NewEvent): ThreadEvent {
     ts: Date.now(),
   };
   events.push(full);
-  fs.appendFileSync(path.join(EVENTS_DIR, `${id}.jsonl`), `${JSON.stringify(full)}\n`);
+  fs.appendFileSync(path.join(EVENTS_DIR, `${id}.jsonl`), `${JSON.stringify(full)}\n`, { mode: 0o600 });
   return full;
 }
 

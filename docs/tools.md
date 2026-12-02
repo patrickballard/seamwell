@@ -58,8 +58,8 @@ Generated from the connectors by `npm run docs:tools`. Every connection is read-
 
 | Tool | What the board shows | Token |
 | --- | --- | --- |
-| **Stripe** (Beta) | MRR, revenue and failed payments | Create a restricted key with Read access to Charges and Subscriptions only. A test-mode key works too and shows a test badge. [Create one](https://dashboard.stripe.com/apikeys). Fields: Restricted key. |
-| **Lemon Squeezy** (Beta) | Revenue, subscriptions and past-due | Create an API key in Settings › API. Lemon Squeezy keys can't be limited to read access, so Seamwell only sends GET requests with it. A test-mode key works too and shows a test badge. [Create one](https://app.lemonsqueezy.com/settings/api). Fields: API key, Store ID. |
+| **Stripe** (Beta) | MRR, revenue and failed payments | Create a restricted key with Read access to Charges and Subscriptions only (and Prices, if you use tiered pricing). A test-mode key works too and shows a test badge. [Create one](https://dashboard.stripe.com/apikeys). Fields: Restricted key. |
+| **Lemon Squeezy** (Beta) | Revenue, subscriptions and past-due | Lemon Squeezy stops taking sign-ups and shuts down on March 31, 2027. Create an API key in Settings › API. Lemon Squeezy keys can't be limited to read access, so Seamwell only sends GET requests with it. A test-mode key works too and shows a test badge. [Create one](https://app.lemonsqueezy.com/settings/api). Fields: API key, Store ID. |
 
 ## Product analytics
 

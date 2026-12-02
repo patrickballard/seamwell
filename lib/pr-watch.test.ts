@@ -38,8 +38,9 @@ test("watch: a CI failure is acted on once per commit and set of failing checks"
 
 test("watch: only comments that arrived after it started, and weren't sent, count as new", () => {
   assert.equal(nextAction(thread({ comments: { pending: ["a", "b"] } }, { seen: ["a", "b"] })).action, null, "there before watching started");
-  const t = thread({ comments: { pending: ["a", "c"] }, addressed: ["x"] }, { seen: ["a"] });
+  const t = thread({ comments: { pending: ["a", "c"], trusted: ["a", "c"] }, addressed: ["x"] }, { seen: ["a"] });
   assert.deepEqual(nextAction(t), { action: "comments", watch: t.watch, key: undefined, fresh: ["c"] });
+  assert.equal(nextAction(thread({ comments: { pending: ["d"], trusted: [] } })).action, null, "a comment from someone without write access waits for you");
   assert.equal(nextAction(thread({ comments: { pending: ["c"] }, addressed: ["c"] })).action, null, "already sent by hand");
   assert.equal(nextAction(thread({ ci: failing("t"), comments: { pending: ["c"] } })).action, "ci", "CI first");
 });
