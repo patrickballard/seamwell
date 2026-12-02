@@ -2,6 +2,7 @@
 // `npx seamwell`: checks what Seamwell needs, starts the packaged server on a free local port,
 // and opens it in the browser.
 import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -95,8 +96,12 @@ function openBrowser(url) {
 // ---- start ----
 const port = await pickPort();
 const url = `http://127.0.0.1:${port}`;
+// A new token each launch. Only the browser opened with it can use Seamwell (lib/session.ts).
+const token = randomBytes(24).toString("hex");
+const link = `${url}/api/session?t=${token}`;
 const env = {
   ...process.env,
+  SEAMWELL_LAUNCH_TOKEN: token,
   NODE_ENV: "production",
   PORT: String(port),
   HOSTNAME: "127.0.0.1",
@@ -158,13 +163,14 @@ while (!ready) {
     fail(`Seamwell didn't start within 60 seconds. Its output:\n\n${log}`);
   }
   try {
-    const r = await fetch(`${url}/api/agents`, { signal: AbortSignal.timeout(2000) });
+    const r = await fetch(`${url}/api/agents`, { headers: { "X-Seamwell-Token": token }, signal: AbortSignal.timeout(2000) });
     if (r.ok) ready = true;
   } catch {}
   if (!ready) await new Promise((r) => setTimeout(r, 250));
 }
 
 console.log(`\n  Ready at ${url}`);
+console.log(`  Open it with this link (it only works for this launch): ${link}`);
 if (agents.length) console.log(`  Agents found: ${agents.join(", ")}`);
 console.log("  Press Ctrl+C to stop.\n");
-if (open) openBrowser(url);
+if (open) openBrowser(link);

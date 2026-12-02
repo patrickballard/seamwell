@@ -63,7 +63,7 @@ async function handle(m: RpcMessage, threadId: string, signal: AbortSignal) {
 }
 
 export async function POST(req: Request) {
-  const blocked = guard(req);
+  const blocked = guard(req, { session: false });
   if (blocked) return blocked;
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   const thread = token ? threadForToken(token) : undefined;

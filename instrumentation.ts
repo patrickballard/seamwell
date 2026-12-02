@@ -1,6 +1,14 @@
-/** Runs once when the server starts. Starts the notifier, which does nothing until a webhook URL is saved. */
+/** Runs once when the server starts: sets up the launch token, then starts the notifier (idle until a webhook URL is saved). */
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Take the launch token out of the environment before anything starts a child process.
+    const { launch } = await import("./lib/session");
+    const { token, generated } = launch();
+    if (generated) {
+      // Run without `npx seamwell` (npm run dev): nobody opened the browser with the token, so say where.
+      const port = process.env.PORT ?? "3100";
+      console.log(`\n  Open Seamwell: http://127.0.0.1:${port}/api/session?t=${token}\n`);
+    }
     const { startNotifier } = await import("./lib/notify/service");
     startNotifier();
   }

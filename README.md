@@ -62,7 +62,7 @@ Seamwell only reads from your tools. [tools.md](docs/tools.md) lists what it rea
 
 ## Privacy and security
 
-- **Local only.** The server binds to `127.0.0.1` and refuses requests from other sites, so a web page can't drive it.
+- **Local only, and only your browser.** The server binds to `127.0.0.1` and refuses requests from other sites. Each launch also makes a new token: `npx seamwell` opens your browser with it, and anything else on the computer, including the agents Seamwell starts, gets turned away. If you open Seamwell some other way, use the link it prints.
 - **Tokens stay on your machine,** in the macOS Keychain or Linux Secret Service, or in a file only you can read. The browser never sees them.
 - **Your agent, your account.** Seamwell launches the CLI you already use. It doesn't wrap a model API or proxy your code anywhere.
 - **No telemetry.**

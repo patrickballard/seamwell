@@ -12,7 +12,7 @@ npm install
 npm run dev
 ```
 
-Open http://127.0.0.1:3100. `npm run dev:demo` runs with sample data. `npm run dev:fake` runs on port 3101 with `scripts/fake-claude.js` standing in for Claude Code, so you can work without spending anything; it keeps its data in your temp folder.
+Open the link the server prints (`Open Seamwell: http://127.0.0.1:3100/api/session?t=…`): the API only answers the browser that opened it, and the token changes each time the server starts (`lib/session.ts`). Set `SEAMWELL_LAUNCH_TOKEN` to choose it yourself; scripts can send it as an `X-Seamwell-Token` header. `npm run dev:demo` runs with sample data. `npm run dev:fake` runs on port 3101 (open http://127.0.0.1:3101/api/session?t=dev-fake-token) with `scripts/fake-claude.js` standing in for Claude Code, so you can work without spending anything; it keeps its data in your temp folder.
 
 **Packaging:** `npm run package` builds the self-contained server the `seamwell` command runs (`dist/app`, about 18 MB, no native binaries). `npm run pack-test` packs it exactly as npm would publish it, installs it into an empty folder, and runs it: demo mode, a second copy on another port, a real thread with the fake agent, and Ctrl+C with a browser stream still open.
 

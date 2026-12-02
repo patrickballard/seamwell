@@ -42,6 +42,12 @@ ok(extra.length === 0, `installs with no extra dependencies in ${((Date.now() - 
 const bin = path.join(installed, ".bin", "seamwell");
 
 // 3. Run it from an unrelated folder
+const tokens = new Map();
+/** Headers a browser opened with the launch link would send: the session cookie (and the token, for the API). */
+const auth = (url) => {
+  const token = tokens.get(url) ?? "";
+  return { Origin: url, "X-Seamwell-Token": token, Cookie: `seamwell_${new URL(url).port}=${token}` };
+};
 function start(args, env = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, [...args, "--no-open"], { cwd: os.tmpdir(), env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
@@ -49,10 +55,12 @@ function start(args, env = {}) {
     const timer = setTimeout(() => reject(new Error(`didn't become ready:\n${out}`)), 60_000);
     const onData = (d) => {
       out += d;
-      const m = out.match(/Ready at (http:\/\/127\.0\.0\.1:\d+)/);
-      if (m) {
+      // The link carries this launch's token; nothing answers without it.
+      const m = out.match(/(http:\/\/127\.0\.0\.1:\d+)\/api\/session\?t=([0-9a-f]+)/);
+      if (m && /Ready at /.test(out)) {
         clearTimeout(timer);
-        resolve({ child, url: m[1], out: () => out });
+        tokens.set(m[1], m[2]);
+        resolve({ child, url: m[1], token: m[2], out: () => out });
       }
     };
     child.stdout.on("data", onData);
@@ -67,7 +75,7 @@ const stop = (child) =>
     child.kill("SIGINT");
   });
 const get = async (url, p) => {
-  const r = await fetch(url + p, { headers: { Origin: url } });
+  const r = await fetch(url + p, { headers: auth(url) });
   return { status: r.status, text: await r.text() };
 };
 
@@ -75,6 +83,9 @@ const demo = await start(["--demo"]);
 ok(/Ready at http:\/\/127\.0\.0\.1:\d+/.test(demo.out()), `--demo starts at ${demo.url}`);
 const page = await get(demo.url, "/");
 ok(page.status === 200 && page.text.includes("<title>Seamwell</title>"), "serves the app page");
+const anon = await fetch(demo.url + "/api/board", { headers: { Origin: demo.url } });
+ok(anon.status === 401, "the API needs the launch token", String(anon.status));
+ok(/Open it with this link \(it only works for this launch\): http:\/\/127\.0\.0\.1:\d+\/api\/session\?t=[0-9a-f]{48}/.test(demo.out()), "prints the launch link");
 const chunk = page.text.match(/\/_next\/static\/[^"']+\.js/)?.[0];
 ok(!!chunk && (await get(demo.url, chunk)).status === 200, "serves its static assets", chunk ?? "no script found");
 const board = JSON.parse((await get(demo.url, "/api/board")).text);
@@ -105,7 +116,7 @@ git("add", ".");
 git("-c", "user.name=t", "-c", "user.email=t@e", "commit", "-qm", "init");
 const created = await fetch(`${live.url}/api/threads`, {
   method: "POST",
-  headers: { "Content-Type": "application/json", Origin: live.url },
+  headers: { "Content-Type": "application/json", ...auth(live.url) },
   body: JSON.stringify({ repoPath: repo, agent: "claude", permission: "edits", prompt: "quick", setup: false }),
 }).then((r) => r.json());
 let thread;
@@ -118,7 +129,7 @@ ok(thread.events.map((e) => e.kind).join(",") === "user,status,tool_call,tool_re
 const diff = JSON.parse((await get(live.url, `/api/threads/${created.id}/diff`)).text);
 ok(diff.files?.[0]?.path === "fake.txt", "shows its diff");
 // Leave the event stream open while stopping, like a browser tab would: Ctrl+C must still stop it.
-const sse = await fetch(`${live.url}/api/threads/${created.id}/events`, { headers: { Origin: live.url } });
+const sse = await fetch(`${live.url}/api/threads/${created.id}/events`, { headers: auth(live.url) });
 const firstChunk = new TextDecoder().decode((await sse.body.getReader().read()).value);
 ok(firstChunk.startsWith("event: thread"), "streams events over SSE");
 const stopStart = Date.now();

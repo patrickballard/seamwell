@@ -11,6 +11,8 @@ import path from "node:path";
 
 // `npm run dev:fake` listens on 3101, so the smoke test can never reach your real app on 3100.
 const BASE = process.env.SMOKE_URL ?? "http://127.0.0.1:3101";
+// dev:fake's launch token (package.json); the API answers nothing without it.
+const TOKEN = process.env.SEAMWELL_LAUNCH_TOKEN ?? "dev-fake-token";
 let failed = 0;
 const ok = (cond, name, extra = "") => {
   console.log(`${cond ? "✔" : "✖"} ${name}${!cond && extra ? `\n    ${extra}` : ""}`);
@@ -19,7 +21,7 @@ const ok = (cond, name, extra = "") => {
 const api = async (p, init = {}) => {
   const res = await fetch(BASE + p, {
     ...init,
-    headers: { "Content-Type": "application/json", Origin: BASE, ...(init.headers ?? {}) },
+    headers: { "Content-Type": "application/json", Origin: BASE, "X-Seamwell-Token": TOKEN, ...(init.headers ?? {}) },
   });
   const text = await res.text();
   let body;
@@ -355,6 +357,20 @@ const main = async () => {
   ok(hostStatus === 403, "blocks other host names", String(hostStatus));
   const mcp = await fetch(`${BASE}/api/mcp`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
   ok(mcp.status === 401, "approval endpoint needs a thread token");
+
+  // The launch token: nothing answers without it, and the link swaps it for a cookie.
+  const anon = await fetch(`${BASE}/api/threads`, { headers: { Origin: BASE } });
+  ok(anon.status === 401, "the API needs this launch's token", String(anon.status));
+  ok((await api("/api/threads", { headers: { "X-Seamwell-Token": "wrong-token-value" } })).status === 401, "a wrong token is refused");
+  const lockedPage = await (await fetch(`${BASE}/`)).text();
+  ok(lockedPage.includes("Open Seamwell from your terminal") && !lockedPage.includes("New thread"), "without a session the page shows how to open it");
+  const swap = await fetch(`${BASE}/api/session?t=${TOKEN}`, { redirect: "manual" });
+  const cookie = swap.headers.get("set-cookie") ?? "";
+  ok(swap.status === 303 && swap.headers.get("location") === "/" && /HttpOnly/.test(cookie) && /SameSite=Strict/.test(cookie), "the link sets a private cookie and drops the token from the address", `${swap.status} ${cookie}`);
+  const withCookie = await fetch(`${BASE}/api/threads`, { headers: { Origin: BASE, Cookie: cookie.split(";")[0] } });
+  ok(withCookie.status === 200, "the cookie opens the API", String(withCookie.status));
+  const badSwap = await fetch(`${BASE}/api/session?t=nope`, { redirect: "manual" });
+  ok(badSwap.status === 303 && !badSwap.headers.get("set-cookie"), "a wrong link sets no cookie");
 
   // Board with a real public repo (no token)
   const bad = await api("/api/connections/github", { method: "PUT", body: JSON.stringify({ values: { repo: "nope" } }) });
