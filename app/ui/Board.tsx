@@ -30,7 +30,7 @@ import PostmortemSheet from "./PostmortemSheet";
 import { brandStyle, Logo, SERVICE_NAME } from "./ServiceChip";
 import Spark from "./Spark";
 import StackSheet, { ToolPicker } from "./StackSheet";
-import { updatePrefs, usePrefs } from "./usePrefs";
+import { reloadPrefs, updatePrefs, usePrefs } from "./usePrefs";
 import { FIX_LABEL } from "./VerifyBanner";
 
 function ago(t: number) {
@@ -411,6 +411,11 @@ function ToolCard({
             {s.badge && <span className="badge orange">{s.badge}</span>}
           </h3>
           {s.ok ? <Health items={items} /> : <span className="health bad"><span className="dot bad" /> Can&apos;t connect</span>}
+          {s.stale && (
+            <span className="tool-stale" title={s.stale.reason}>
+              Rate-limited · data from {ago(s.stale.since)}
+            </span>
+          )}
         </div>
         {collapsed && lead && s.ok && (
           <div className="tool-peek">
@@ -620,7 +625,11 @@ export default function Board({ agents, onThreadCreated }: { agents: AgentInfo[]
           }}
         />
       )}
-      {conn.open && <Connections initial={conn.id} onClose={() => setConn({ open: false })} onChanged={() => load(true)} />}
+      {conn.open && <Connections initial={conn.id} onClose={() => setConn({ open: false })} onChanged={() => {
+            // The changed tool's data came with the save, so the others aren't fetched again.
+            void reloadPrefs();
+            load();
+          }} />}
       {customize && (
         <StackSheet
           stack={stack}

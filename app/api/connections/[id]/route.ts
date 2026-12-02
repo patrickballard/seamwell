@@ -1,5 +1,6 @@
 import { deleteConfig, resolveValues, saveConfig, view } from "@/lib/board/config";
-import { connector, DEMO, invalidate, runRecorded } from "@/lib/board/service";
+import { connector, DEMO, invalidate, remember, runRecorded } from "@/lib/board/service";
+import { getPrefs, savePrefs } from "@/lib/prefs";
 import { body, error, guard, json } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -24,7 +25,10 @@ export async function PUT(req: Request, { params }: Ctx) {
   if (!snap.ok) return error(400, `Not saved. ${snap.error}`);
 
   saveConfig(c, values);
-  invalidate(c.id);
+  remember(snap);
+  // A tool you connect goes on the board. A stack you picked by hand is only ever added to.
+  const stack = getPrefs().stack;
+  if (stack && !stack.includes(c.id)) savePrefs({ stack: [...stack, c.id] });
   return json({ connection: view(c), snapshot: snap });
 }
 

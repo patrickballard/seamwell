@@ -23,6 +23,12 @@ function load() {
   return loading;
 }
 
+/** Loads the saved preferences again, after the server changed them (connecting a tool adds it to the stack). */
+export function reloadPrefs() {
+  loading = null;
+  return load();
+}
+
 export async function updatePrefs(patch: Prefs) {
   current = { ...(current ?? {}), ...patch };
   emit();

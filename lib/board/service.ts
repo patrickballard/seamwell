@@ -159,24 +159,33 @@ export function demoHttpFor(c: Connector, now: number): Http {
   return own ? async (url) => own.http(url, now) : demoHttp(now);
 }
 
-/** Cached for a minute (longer when a rate limit is low) so the board can refresh often without hammering the APIs. */
-async function snapshot(c: Connector, force: boolean): Promise<ServiceSnapshot | null> {
+/**
+ * Cached for a minute so the board can refresh often without hammering the APIs. When a tool's rate
+ * limit is running low the cache is kept longer (see pace.ts), and Refresh doesn't skip it then:
+ * only `explicit` (Inspect's rerun of one tool) does, and not even that once the requests are used up.
+ */
+async function snapshot(c: Connector, force: boolean, explicit = false): Promise<ServiceSnapshot | null> {
   const cfg = configFor(c.id);
   if (!cfg) return null;
   const hit = cache.get(c.id);
   const last = runs.get(c.id);
   const now0 = Date.now();
-  // Kept longer when the tool's rate limit is running low, and not refetched at all, even on Refresh,
-  // once there aren't enough requests left for a fetch before the limit resets.
   const ttl = last && !DEMO ? paceMs(last.calls, now0) : TTL;
-  if (hit && (!force || (last && !DEMO && exhausted(last.calls, now0))) && now0 - hit.fetchedAt < ttl) return hit;
+  const spent = !!last && !DEMO && exhausted(last.calls, now0);
+  const fresh = !!hit && now0 - hit.fetchedAt < ttl;
+  if (fresh && (!force || spent || (ttl > TTL && !explicit))) return hit;
   let p = inflight.get(c.id);
   if (!p) {
     const now = Date.now();
     p = runRecorded(c, cfg, now).finally(() => inflight.delete(c.id));
     inflight.set(c.id, p);
   }
-  const snap = await p;
+  let snap = await p;
+  // Rate-limited: keep showing the last good data, marked as stale, rather than an empty error card.
+  const good = hit?.ok ? hit : undefined;
+  if (!snap.ok && snap.errorKind === "rate" && good) {
+    snap = { ...good, stale: { reason: snap.error ?? "Rate-limited.", since: good.stale?.since ?? good.fetchedAt }, fetchedAt: snap.fetchedAt };
+  }
   cache.set(c.id, snap);
   return snap;
 }
@@ -185,9 +194,14 @@ export function invalidate(id: ServiceId) {
   cache.delete(id);
 }
 
-/** Fetches one tool again now, skipping the cache. */
+/** Keeps a snapshot just fetched elsewhere (the connection test), so the board doesn't fetch it again. */
+export function remember(snap: ServiceSnapshot) {
+  cache.set(snap.service, snap);
+}
+
+/** Fetches one tool again now, skipping the cache unless its rate limit is used up. */
 export async function refreshOne(c: Connector): Promise<ServiceSnapshot | null> {
-  return snapshot(c, true);
+  return snapshot(c, true, true);
 }
 
 const ONGOING: ReadonlySet<ItemKind> = new Set<ItemKind>([

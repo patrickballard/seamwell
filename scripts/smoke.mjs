@@ -370,10 +370,15 @@ const main = async () => {
   if (remaining < 6) {
     console.log(`– skipped live GitHub checks (${remaining} unauthenticated requests left this hour, or GitHub unreachable)`);
   } else {
+    // A stack picked by hand, without GitHub: connecting GitHub should add it.
+    const prevStack = (await api("/api/prefs")).body.stack;
+    await api("/api/prefs", { method: "PUT", body: JSON.stringify({ stack: ["vercel"] }) });
     const good = await api("/api/connections/github", { method: "PUT", body: JSON.stringify({ values: { repo: "octocat/Hello-World" } }) });
     ok(good.status === 200 && good.body.snapshot.ok, "connects a public GitHub repo without a token", JSON.stringify(good.body).slice(0, 200));
+    ok(JSON.stringify((await api("/api/prefs")).body.stack) === '["vercel","github"]', "connecting a tool adds it to the stack");
     const board = (await api("/api/board")).body;
     ok(board.snapshots.some((s) => s.service === "github" && s.ok), "board shows the connected service");
+    if (prevStack) await api("/api/prefs", { method: "PUT", body: JSON.stringify({ stack: prevStack }) });
     const item = board.inbox[0];
     if (item) {
       const pack = await post("/api/fix/context", { service: item.service, itemId: item.id });

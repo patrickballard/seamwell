@@ -300,6 +300,7 @@ a.row-title:hover { text-decoration: none; color: var(--accent); }
 .tool-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .tool-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .tool-title h3 { margin: 0; font: 600 14.5px/1.2 var(--font-display); letter-spacing: -0.015em; display: flex; align-items: center; gap: 8px; }
+.tool-stale { font-size: 11.5px; color: var(--text-3, var(--text-2)); }
 .health { font-size: 11.5px; color: var(--text-2); display: inline-flex; align-items: center; gap: 5px; }
 .health.bad { color: var(--red); font-weight: 500; }
 .health.warn { color: var(--orange); font-weight: 500; }

@@ -246,6 +246,8 @@ export interface ServiceSnapshot {
   readings?: Record<string, Reading>;
   /** Recent production deploys, newest first. Hosting connectors only. */
   deploys?: DeployRecord[];
+  /** Set when the latest fetch was rate-limited and this is the last good data: why, and when it's from. */
+  stale?: { reason: string; since: number };
 }
 
 export interface FieldSpec {
