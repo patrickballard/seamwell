@@ -1,4 +1,5 @@
 import type { CodeRef, Impact, ItemKind, ServiceId } from "./board/types";
+import type { Tokens } from "./usage";
 
 export type AgentId = "claude" | "codex";
 
@@ -87,6 +88,8 @@ export interface Thread {
   forkSession?: boolean;
   /** Watch PR: send Fix CI or Address comments to the agent on its own. Opt-in, per thread. */
   watch?: PrWatch;
+  /** Kept at the top of the sidebar. Missing means not pinned. */
+  pinned?: boolean;
 }
 
 /** The worktree's full state (tracked and untracked, not ignored) before a turn. */
@@ -222,6 +225,10 @@ export interface ThreadEvent {
   attachments?: Attachment[];
   /** Why a result ended early: "budget" when the spend cap stopped it. */
   reason?: string;
+  /** On "result": tokens the turn used, when the agent reports them. */
+  tokens?: Tokens;
+  /** On "result": the model that did the turn, when the agent says. */
+  model?: string;
 }
 
 export type NewEvent = Omit<ThreadEvent, "seq" | "ts">;

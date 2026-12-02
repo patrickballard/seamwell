@@ -8,7 +8,7 @@ import type { NewEvent, Thread, ThreadEvent } from "./types";
 export const DATA_DIR = process.env.SEAMWELL_DATA ?? path.join(os.homedir(), ".seamwell");
 export const WORKTREES_DIR = path.join(DATA_DIR, "worktrees");
 const THREADS_FILE = path.join(DATA_DIR, "threads.json");
-const EVENTS_DIR = path.join(DATA_DIR, "events");
+export const EVENTS_DIR = path.join(DATA_DIR, "events");
 
 interface StoreState {
   threads: Map<string, Thread>;
@@ -68,6 +68,23 @@ export function getThread(id: string): Thread | undefined {
 export function putThread(t: Thread) {
   state().threads.set(t.id, t);
   saveThreads();
+}
+
+/** Renames or pins a thread without moving it to the top of the list, as a real update would. */
+export function setThreadMeta(id: string, patch: Pick<Partial<Thread>, "title" | "pinned">): Thread | undefined {
+  const t = getThread(id);
+  if (!t) return undefined;
+  if (patch.title !== undefined) t.title = patch.title;
+  // Unpinned threads don't carry the field, so older files and newer ones look the same.
+  if (patch.pinned === true) t.pinned = true;
+  else if (patch.pinned === false) delete t.pinned;
+  saveThreads();
+  return t;
+}
+
+/** Path of a thread's event log. Only call with ids of threads that exist. */
+export function eventsFile(id: string) {
+  return path.join(EVENTS_DIR, `${id}.jsonl`);
 }
 
 export function patchThread(id: string, patch: Partial<Thread>): Thread | undefined {
