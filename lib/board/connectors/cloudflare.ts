@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { deployImpact } from "../impact";
-import type { Connector, FetchResult, Reading, Tone } from "../types";
+import type { Connector, DeployRecord, FetchResult, Reading, Tone } from "../types";
 import { DAY, HOUR, MINUTE, ago, dailyBuckets, fmtInt, seg } from "../util";
 
 const API = "https://api.cloudflare.com/client/v4";
@@ -99,8 +99,20 @@ export const cloudflare: Connector = {
     });
 
     const prodState = prod ? stateOf(prod) : null;
+    // Production deployments for incident timelines and rollback suggestions.
+    const deploys: DeployRecord[] = finished.filter(production).map((d) => ({
+      id: d.id,
+      at: at(d),
+      ok: succeeded(d),
+      sha: meta(d).commit_hash || undefined,
+      message: message(d) || undefined,
+      url: d.url ?? undefined,
+      href: `${dash}/${seg(d.id)}`,
+      project: { id: project, name: project, href: dash, account },
+    }));
     return {
       readings,
+      deploys,
       href: dash,
       metrics: [
         {

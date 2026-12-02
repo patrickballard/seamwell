@@ -35,15 +35,18 @@ export const WEIGHT = {
 /** Sentry: users affected first, event volume as a tie-breaker (capped so a noisy loop can't dominate). */
 export function sentryImpact(users: number, events: number): Impact {
   const score = users * WEIGHT.user + Math.min(events, 1000) * WEIGHT.event;
-  return { score, reason: users ? plural(users, "user") : plural(events, "event") };
+  return { score, reason: users ? plural(users, "user") : plural(events, "event"), users, events };
 }
 
 /** Stripe: how much money the failed charges were for, plus a little per failure. */
 export function paymentsImpact(count: number, amountMinor: number, currency: string): Impact {
   // Scored in the currency's own units. Converting rates would need another API, and most apps bill in one currency.
+  const money = fmtMoney(amountMinor, currency, true);
   return {
     score: toMajor(amountMinor, currency) * WEIGHT.dollar + count * WEIGHT.failedPayment,
-    reason: `${fmtMoney(amountMinor, currency, true)} at risk`,
+    reason: `${money} at risk`,
+    failures: count,
+    money,
   };
 }
 

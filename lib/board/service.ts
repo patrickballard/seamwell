@@ -108,6 +108,7 @@ export async function runConnector(c: Connector, cfg: Record<string, string>, ht
       metrics: r.metrics,
       items: r.items.map((i) => ({ ...i, service: c.id })),
       readings: r.readings,
+      ...(r.deploys ? { deploys: r.deploys.filter((d) => Number.isFinite(d.at)).slice(0, 25) } : {}),
     };
   } catch (e) {
     return {

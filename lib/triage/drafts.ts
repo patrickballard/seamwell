@@ -1,6 +1,7 @@
 import type { InboxItem, ItemKind, ServiceId, ServiceSnapshot } from "../board/types";
 import { MINUTE } from "../board/util";
 import { buildContext, type ContextDeps, type ContextPack } from "../fix/context";
+import { DRAFT_MIN, scoreFixability } from "./fixability";
 
 /**
  * Drafted fixes: when a serious new problem shows up, its context pack is built in the background so
@@ -17,8 +18,12 @@ export const DRAFT_KINDS: ReadonlySet<ItemKind> = new Set<ItemKind>([
   "stripe.failed-payments",
 ]);
 
+/**
+ * Also needs a fixability score of DRAFT_MIN or more, when the item has been scored: there's no
+ * point gathering evidence ahead of time for a quota or an outage the agent can't fix.
+ */
 export function shouldDraft(i: InboxItem) {
-  return i.tone === "bad" && !!i.kind && DRAFT_KINDS.has(i.kind);
+  return i.tone === "bad" && !!i.kind && DRAFT_KINDS.has(i.kind) && (i.fixability === undefined || i.fixability.score >= DRAFT_MIN);
 }
 
 /** A failed draft is tried again after this long, in case the service was briefly down. */
@@ -49,7 +54,9 @@ export class DraftCache {
    */
   sync(inbox: InboxItem[], snapshots: ServiceSnapshot[], deps: Omit<ContextDeps, "snapshots">, skip: (i: InboxItem) => boolean = () => false) {
     const live = new Set<string>();
-    for (const item of inbox) {
+    for (const raw of inbox) {
+      // Unscored items (a caller that didn't run triage) are scored here, without a repo to check.
+      const item = raw.fixability || !shouldDraft(raw) ? raw : { ...raw, fixability: scoreFixability({ item: raw, inbox, now: deps.now }) };
       if (!shouldDraft(item) || skip(item)) continue;
       const key = this.key(item.service, item.id);
       live.add(key);

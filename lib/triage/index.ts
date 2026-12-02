@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { applyPrefs, board, configFor, DEMO } from "../board/service";
 import { ensureDemoRepo } from "../demo-repo";
 import { getPrefs } from "../prefs";
@@ -8,8 +10,12 @@ import { branchTip, mergedInto } from "../git";
 import { isRunning, update } from "../runtime";
 import { allThreads, listWatched } from "../store";
 import type { Thread } from "../types";
-import { seedDemoThread } from "./demo";
+import { seedDemoHistory, seedDemoThread } from "./demo";
 import { drafts } from "./drafts";
+import { scoreFixability } from "./fixability";
+import { previousFix } from "./history";
+import { describeIncident } from "./incident";
+import { seenBefore } from "./similar";
 import { nextVerification, startWatching, verifiable } from "./verify";
 
 /**
@@ -66,8 +72,48 @@ export function decorate(inbox: InboxItem[], threads: Thread[], draftStatus: (i:
   });
   return out
     .map((item, idx) => ({ item, idx }))
-    .sort((a, b) => RANK[a.item.tone] - RANK[b.item.tone] || +(a.item.fix?.state === "fixed") - +(b.item.fix?.state === "fixed") || a.idx - b.idx)
+    .sort(
+      (a, b) =>
+        RANK[a.item.tone] - RANK[b.item.tone] ||
+        +(a.item.fix?.state === "fixed") - +(b.item.fix?.state === "fixed") ||
+        // Same impact: the one more likely to be fixable in code goes first.
+        ((a.item.impact?.score ?? 0) === (b.item.impact?.score ?? 0) ? (b.item.fixability?.score ?? 0) - (a.item.fixability?.score ?? 0) : 0) ||
+        a.idx - b.idx,
+    )
     .map((x) => x.item);
+}
+
+/** Where a file from a stack trace would live: the demo repo, else the repo of the latest fix thread. */
+export function repoFor(threads: Thread[], demoRepo?: string): string | undefined {
+  if (demoRepo) return demoRepo;
+  return [...threads].sort((a, b) => b.createdAt - a.createdAt).find((t) => t.repoPath && fs.existsSync(t.repoPath))?.repoPath;
+}
+
+/** Checks a stack-trace path against the repo, trying shorter suffixes for absolute build paths. */
+export function inRepoChecker(repo: string | undefined): ((file: string) => boolean | undefined) | undefined {
+  if (!repo) return undefined;
+  const cache = new Map<string, boolean>();
+  return (file) => {
+    if (cache.has(file)) return cache.get(file);
+    const parts = file.split("/").filter((p) => p && p !== "..");
+    let found = false;
+    for (let k = 0; k < Math.min(parts.length, 4) && !found; k++) {
+      const rel = parts.slice(k).join("/");
+      found = !!rel && fs.existsSync(path.join(repo, rel));
+    }
+    cache.set(file, found);
+    return found;
+  };
+}
+
+/** Adds a fixability score and any similar past fix to bad and warning items. */
+export function annotate(inbox: InboxItem[], threads: Thread[], now: number, inRepo?: (file: string) => boolean | undefined): InboxItem[] {
+  return inbox.map((item) => {
+    if (item.tone !== "bad" && item.tone !== "warn") return item;
+    const own = threadFor(item, threads);
+    const seen = seenBefore(item, threads, own?.id);
+    return { ...item, fixability: scoreFixability({ item, inbox, now, inRepo }), ...(seen ? { seen } : {}) };
+  });
 }
 
 export function watchRows(threads: Thread[], now: number): WatchRow[] {
@@ -96,6 +142,7 @@ export async function triagedBoard(force = false): Promise<BoardData> {
     } catch {
       // No git, or a read-only data folder: the demo still works, just without a repo to fix.
     }
+    seedDemoHistory(now, data.demoRepo);
   }
 
   await detectMerges(allThreads(), now);
@@ -107,15 +154,19 @@ export async function triagedBoard(force = false): Promise<BoardData> {
     const t = threadFor(i, threads);
     return !!t && t.verify?.state !== "still";
   };
-  drafts.sync(data.inbox, data.snapshots, { http: DEMO ? demoHttp(now) : liveHttp, configFor, now, demo: DEMO }, underway);
+  const inbox = annotate(data.inbox, threads, now, inRepoChecker(repoFor(threads, data.demoRepo)));
+  drafts.sync(inbox, data.snapshots, { http: DEMO ? demoHttp(now) : liveHttp, configFor, now, demo: DEMO, previous: (i, related) => previousFix(i, threads, related) }, underway);
 
   // Verification and drafts above see every connected tool; the board shows only the chosen ones.
-  return applyPrefs(
+  const shown = applyPrefs(
     {
       ...data,
-      inbox: decorate(data.inbox, threads, (i) => drafts.status(i.service, i.id)),
+      inbox: decorate(inbox, threads, (i) => drafts.status(i.service, i.id)),
       watching: watchRows(threads, now),
     },
     getPrefs(),
   );
+  // Deploys from every connected host count for the timeline and rollback, even hidden ones.
+  const incident = describeIncident(shown.inbox, data.snapshots, threads, now);
+  return incident ? { ...shown, incident } : shown;
 }

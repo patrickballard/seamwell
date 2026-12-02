@@ -131,7 +131,7 @@ test("Drafts: a failed build is retried only after ten minutes", async () => {
     n++;
     throw new Error("down");
   });
-  const item: InboxItem = { id: "se-1", service: "sentry", tone: "bad", title: "", at: 0, kind: "sentry.regressed" };
+  const item: InboxItem = { id: "se-1", service: "sentry", tone: "bad", title: "", at: 0, kind: "sentry.regressed", fixability: { score: 80, label: "likely", reasons: [] } };
   const deps = (now: number) => ({ http: demoHttp(now), configFor: () => undefined, now, demo: false });
   cache.sync([item], [], deps(NOW));
   await cache.settled();

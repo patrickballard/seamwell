@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { deployImpact } from "../impact";
-import type { Connector, FetchResult, Reading, Tone } from "../types";
+import type { Connector, DeployRecord, FetchResult, Reading, Tone } from "../types";
 import { DAY, HOUR, MINUTE, ago, dailyBuckets, fmtInt, seg } from "../util";
 
 const API = "https://api.netlify.com/api/v1";
@@ -89,8 +89,25 @@ export const netlify: Connector = {
     });
 
     const siteHref: string | undefined = all[0]?.admin_url;
+    // Production deploys for incident timelines and rollback suggestions. Netlify's dashboard now
+    // lives under /projects/<name>; admin_url still says /sites/<name>.
+    const deploys: DeployRecord[] = finished.filter(production).map((d) => {
+      const name: string | undefined = d.name ?? d.admin_url?.split("/").filter(Boolean).pop();
+      const project = name ? `https://app.netlify.com/projects/${seg(name)}` : undefined;
+      return {
+        id: d.id,
+        at: at(d),
+        ok: d.state === "ready",
+        sha: d.commit_ref ?? undefined,
+        message: message(d) || undefined,
+        url: d.deploy_ssl_url ?? undefined,
+        href: project ? `${project}/deploys/${seg(d.id)}` : adminHref(d),
+        project: { id: d.site_id ?? site, name, href: project },
+      };
+    });
     return {
       readings,
+      deploys,
       href: siteHref,
       metrics: [
         {

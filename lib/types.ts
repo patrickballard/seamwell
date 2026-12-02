@@ -1,4 +1,4 @@
-import type { ItemKind, ServiceId } from "./board/types";
+import type { CodeRef, Impact, ItemKind, ServiceId } from "./board/types";
 
 export type AgentId = "claude" | "codex";
 
@@ -83,6 +83,14 @@ export interface ThreadSource {
   signal?: string;
   /** PostHog: the daily count before the drop, so a recovery is judged against normal, not the dip. */
   baseline?: number;
+  /** Where in the code the item pointed, for matching similar problems later. */
+  where?: CodeRef;
+  /** The item as it was when the thread started, for postmortems after it leaves the inbox. */
+  detail?: string;
+  impact?: Impact;
+  at?: number;
+  since?: number;
+  href?: string;
 }
 
 export interface Verification {
