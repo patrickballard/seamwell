@@ -49,7 +49,9 @@ export async function detectMerges(threads: Thread[], now: number) {
         const merged =
           viaPr && viaPr !== t.watchedTip ? { tip: viaPr } : await mergedInto(t.repoPath, t.branch, t.baseRef, t.watchedTip).catch(() => null);
         if (!merged) return;
-        const v = startWatching(t, "merged", now);
+        // From the merge itself (a minute early, for clocks that disagree), not from when Seamwell noticed it.
+        const landed = viaPr && t.pr?.mergedAt ? t.pr.mergedAt - 60_000 : now;
+        const v = startWatching(t, "merged", now, landed);
         if (v) update(t.id, { verify: v, watchedTip: merged.tip });
       }),
   );

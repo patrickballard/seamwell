@@ -71,7 +71,7 @@ export const vercel: Connector = {
       if (st !== "READY" && st !== "ERROR") continue;
       const key = deploySignal(d.target === "production", ref(d));
       const reading = (readings[key] ??= { type: "runs", runs: [] }) as Extract<Reading, { type: "runs" }>;
-      reading.runs.push({ ok: st === "READY", at: d.created });
+      reading.runs.push({ ok: st === "READY", at: d.created, ...(typeof d.ready === "number" ? { live: d.ready } : {}) });
     }
 
     const items: FetchResult["items"] = broken.map((d) => {

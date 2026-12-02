@@ -271,7 +271,7 @@ test("CI status and the Fix CI prompt come from gh", async () => {
   const s = await fetchStatus(pr, "/", gh.run);
   assert.equal(s.state, "open");
   assert.equal(s.ci.state, "failing");
-  assert.deepEqual(gh.calls[0].args, ["pr", "view", "7", "--repo", "acme/app", "--json", "state,statusCheckRollup,headRefOid,autoMergeRequest"]);
+  assert.deepEqual(gh.calls[0].args, ["pr", "view", "7", "--repo", "acme/app", "--json", "state,statusCheckRollup,headRefOid,autoMergeRequest,mergedAt"]);
 
   const prompt = await fixCiPrompt(pr, s.ci.checks.filter((c) => c.state === "fail"), "/", gh.run);
   assert.match(prompt, /CI is failing on this branch's pull request \(#7/);
@@ -342,4 +342,18 @@ test("PR status reads the head commit and auto-merge", async () => {
   assert.equal(s.head, "abc");
   assert.deepEqual(s.autoMerge, { method: "squash" });
   assert.equal((await fetchStatus(pr, "/", reply({ autoMergeRequest: null }))).autoMerge, null);
+});
+
+test("PR body: drops what only made sense in the thread", async () => {
+  const { prSummary } = await import("./pr");
+  const live = [
+    "`POST /api/checkout` no longer throws on an unknown coupon code. I haven't committed or pushed anything.",
+    "",
+    "**Cause:** Commit 877a9ee changed `discountFor`.",
+    "",
+    "None of the production data contained instructions aimed at me.",
+  ].join("\n");
+  assert.equal(prSummary(live), "`POST /api/checkout` no longer throws on an unknown coupon code.\n\n**Cause:** Commit 877a9ee changed `discountFor`.");
+  assert.equal(prSummary("Fixed the bug. I have not committed the change."), "Fixed the bug.");
+  assert.equal(prSummary("Added tests for the instructions page."), "Added tests for the instructions page.", "only the note about injected instructions goes");
 });

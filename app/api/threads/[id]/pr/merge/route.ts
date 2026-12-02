@@ -31,7 +31,7 @@ export async function POST(req: Request, { params }: Ctx) {
     let next = getThread(t.id)!;
     next = await refreshPr(next);
     // GitHub can take a moment to report the merge.
-    if (res.merged && next.pr?.state === "open") next = update(t.id, { pr: { ...next.pr, state: "merged" } }) ?? next;
+    if (res.merged && next.pr?.state === "open") next = update(t.id, { pr: { ...next.pr, state: "merged", mergedAt: Date.now() } }) ?? next;
     return json({ ...res, thread: view(next) });
   } catch (e) {
     if (e instanceof PrError) return error(e.status, e.message);

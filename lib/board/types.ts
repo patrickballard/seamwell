@@ -191,8 +191,9 @@ export type Reading =
   /**
    * CI runs, deploys or health checks, oldest first. `label` names one run for fix verification,
    * e.g. "production deploy" or "pipeline on main"; GitHub and Vercel derive theirs from the signal.
+   * `live`: when a deploy started serving traffic, when the service says (Vercel's `ready`).
    */
-  | { type: "runs"; runs: { ok: boolean; at: number }[]; label?: string }
+  | { type: "runs"; runs: { ok: boolean; at: number; live?: number }[]; label?: string }
   /** Stripe: when each failure in the last 24 hours happened, and the usual failures per day. */
   | { type: "failures"; times: number[]; usualPerDay: number }
   /** PostHog: complete days, oldest first, the daily baseline before the latest day, and today so far. */

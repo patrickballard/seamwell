@@ -6,14 +6,14 @@ Generated from the connectors by `npm run docs:tools`. Every connection is read-
 
 | Tool | What the board shows | Token |
 | --- | --- | --- |
-| **GitHub** | Pull requests and Actions runs | Create a fine-grained personal access token for this one repository with read-only access to Metadata, Pull requests and Actions. [Create one](https://github.com/settings/personal-access-tokens/new). Fields: Repository, Access token (optional). |
+| **GitHub** | Pull requests and Actions runs | Create a fine-grained personal access token for this one repository with read-only access to Metadata, Pull requests and Actions. [Create one](https://github.com/settings/personal-access-tokens/new). Fields: Repository, Access token (optional), Refresh token (optional), Token expires (optional), Signed in as (optional). |
 | **GitLab** (Beta) | Merge requests and pipelines | Create a personal access token under User settings → Access tokens with only the read_api scope. A project access token with the Reporter role and read_api also works. [Create one](https://gitlab.com/-/user_settings/personal_access_tokens). Fields: Project, Access token, GitLab URL (optional). |
 
 ## Hosting & deploys
 
 | Tool | What the board shows | Token |
 | --- | --- | --- |
-| **Vercel** (Beta) | Production and preview deploys | Create an access token under Account Settings → Tokens, scoped to the team that owns the project. [Create one](https://vercel.com/account/settings/tokens). Fields: Project ID or name, Team ID (optional), Access token. |
+| **Vercel** | Production and preview deploys | Create an access token under Account Settings → Tokens, scoped to the team that owns the project. [Create one](https://vercel.com/account/settings/tokens). Fields: Project ID or name, Team ID (optional), Access token. |
 | **Netlify** (Beta) | Site deploys and failed builds | Create a personal access token under User settings → Applications → Personal access tokens. Netlify tokens can't be limited to read-only, so give it a short expiry; Seamwell only reads with it. [Create one](https://app.netlify.com/user/applications#personal-access-tokens). Fields: Site ID, Access token. |
 | **Cloudflare** (Beta) | Pages deployments | Create an API token under My Profile → API Tokens with one permission, Account → Cloudflare Pages → Read, limited to the account that owns the project. [Create one](https://dash.cloudflare.com/profile/api-tokens). Fields: Account ID, Pages project name, API token. |
 | **Render** (Beta) | Service deploys and health | Create an API key under Account Settings → API Keys, pick the workspace that owns your services, and choose Read only. [Create one](https://dashboard.render.com/u/settings#api-keys). Fields: API key. |
@@ -22,7 +22,7 @@ Generated from the connectors by `npm run docs:tools`. Every connection is read-
 
 | Tool | What the board shows | Token |
 | --- | --- | --- |
-| **Sentry** (Beta) | Regressions, new and escalating issues | Create a personal or organization auth token with the read scopes org:read, project:read and event:read. [Create one](https://sentry.io/settings/account/api/auth-tokens/). Fields: Organization slug, Project slug, Auth token, Sentry URL (optional). |
+| **Sentry** | Regressions, new and escalating issues | Create a personal or organization auth token with the read scopes org:read, project:read and event:read. [Create one](https://sentry.io/settings/account/api/auth-tokens/). Fields: Organization slug, Project slug, Auth token, Sentry URL (optional). |
 | **Datadog** (Beta) | Monitors that are alerting | Copy an API key from Organization Settings → API Keys, and create an application key under Organization Settings → Application Keys scoped to monitors_read only. [Create one](https://docs.datadoghq.com/account_management/api-app-keys/). Fields: Datadog site, API key, Application key. |
 
 ## Uptime & incidents
@@ -76,7 +76,7 @@ The [live checks](live-checks.md) read each tool's settings from one environment
 
 | Tool | Variable | Keys |
 | --- | --- | --- |
-| GitHub | `SEAMWELL_LIVE_GITHUB` | `repo`, `token`? |
+| GitHub | `SEAMWELL_LIVE_GITHUB` | `repo`, `token`?, `refreshToken`?, `tokenExpires`?, `account`? |
 | GitLab | `SEAMWELL_LIVE_GITLAB` | `project`, `token`, `host`? |
 | Vercel | `SEAMWELL_LIVE_VERCEL` | `project`, `team`?, `token` |
 | Netlify | `SEAMWELL_LIVE_NETLIFY` | `site`, `token` |

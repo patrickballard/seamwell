@@ -40,11 +40,11 @@ export interface ToolInfo {
 export const TOOLS: ToolInfo[] = [
   { id: "github", name: "GitHub", category: "code", blurb: "Pull requests and Actions runs", color: "#181717", mono: true, verified: true },
   { id: "gitlab", name: "GitLab", category: "code", blurb: "Merge requests and pipelines", color: "#FC6D26" },
-  { id: "vercel", name: "Vercel", category: "deploys", blurb: "Production and preview deploys", color: "#000000", mono: true },
+  { id: "vercel", name: "Vercel", category: "deploys", blurb: "Production and preview deploys", color: "#000000", mono: true, verified: true },
   { id: "netlify", name: "Netlify", category: "deploys", blurb: "Site deploys and failed builds", color: "#00C7B7" },
   { id: "cloudflare", name: "Cloudflare", category: "deploys", blurb: "Pages deployments", color: "#F38020" },
   { id: "render", name: "Render", category: "deploys", blurb: "Service deploys and health", color: "#000000", mono: true },
-  { id: "sentry", name: "Sentry", category: "errors", blurb: "Regressions, new and escalating issues", color: "#362D59", mono: true },
+  { id: "sentry", name: "Sentry", category: "errors", blurb: "Regressions, new and escalating issues", color: "#362D59", mono: true, verified: true },
   { id: "datadog", name: "Datadog", category: "errors", blurb: "Monitors that are alerting", color: "#632CA6" },
   { id: "betterstack", name: "Better Stack", category: "incidents", blurb: "Uptime monitors and incidents", color: "#000000", mono: true },
   { id: "pagerduty", name: "PagerDuty", category: "incidents", blurb: "Open incidents and who's on call", color: "#06AC38" },

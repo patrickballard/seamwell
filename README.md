@@ -11,7 +11,7 @@ Something breaks in production and each tool tells you a piece of it: a Sentry e
 
 Monitoring tools tell you something is wrong. Coding agents change code. Seamwell is the layer in between: it works out what happened across all your tools, hands the agent the evidence, keeps you in charge of every step, and proves the fix worked. It's a free, open-source app that runs on your machine, reads your tools with read-only tokens, uses the agent CLI you already have, and keeps everything local.
 
-> **Early beta.** The core stack is **GitHub, Vercel, Sentry and Stripe** with **Claude Code**. GitHub is verified against real accounts, and the other three are checked against their official API specs while live verification finishes. The other 17 tools and Codex are experimental. Details under [Status](#status).
+> **Early beta.** The core stack is **GitHub, Vercel, Sentry and Stripe** with **Claude Code**. GitHub, Vercel and Sentry are verified against real accounts, and Stripe is checked against its official API spec while its live check finishes. The other 17 tools and Codex are experimental. Details under [Status](#status).
 
 ## Try it
 
@@ -76,9 +76,9 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 Seamwell is early. What's been checked, and what hasn't:
 
 - **Tested end to end** with Claude Code: threads, approvals, follow-ups, diffs, archive, and fixing the demo bug with the real agent.
-- **Connectors** are tested against fixtures shaped like each API's documented responses, and marked **Beta** until they pass [live checks](docs/live-checks.md) against a real account. **GitHub** is Verified: its numbers matched GitHub's own on a busy real repository. If a connector's numbers differ from the tool's own dashboard, open Connections, use **Inspect**, and [open an issue](https://github.com/patrickballard/seamwell/issues) with the copied report. It holds the response structure only, no values.
+- **Connectors** are tested against fixtures shaped like each API's documented responses, and marked **Beta** until they pass [live checks](docs/live-checks.md) against a real account. **GitHub**, **Vercel** and **Sentry** (including Sentry's EU region) are Verified: their numbers matched the tools' own on real accounts. If a connector's numbers differ from the tool's own dashboard, open Connections, use **Inspect**, and [open an issue](https://github.com/patrickballard/seamwell/issues) with the copied report. It holds the response structure only, no values.
 - **Codex** follows the documented `codex exec --json` format but hasn't been run yet.
-- **Pull requests**, merging, review comments and Watch PR have been tested against local remotes and a stand-in for the GitHub CLI, not github.com.
+- **The whole loop has run for real** on a test app on GitHub, Vercel and Sentry: a bad commit deployed, Seamwell named it from the Sentry error, Claude Code fixed it with a failing test first, Seamwell opened and merged the pull request on github.com, and it confirmed no new errors after the fix deployed. Review comments and Watch PR have been tested against a stand-in for the GitHub CLI only.
 - **Newer agent options** have run on real Claude Code 2.1.333: images, model and effort, the spend cap stopping a run, forking a thread with its conversation, Plan first with approval, and messages sent while the agent works.
 - **Slack notifications** have been tested against a local receiver, not Slack itself.
 - macOS and Linux. Windows isn't tested.

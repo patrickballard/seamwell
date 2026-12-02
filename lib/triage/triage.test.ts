@@ -201,6 +201,23 @@ test("Verify: Sentry waits for the deploy, an hour of quiet, then catches it com
   assert.equal(t.verify!.changedAt, T0 + 3 * HOUR);
 });
 
+test("Verify: a deploy that started before Seamwell noticed the merge still counts, and the switch-over is forgiven", () => {
+  // Seen live: GitHub merged at T0, Vercel started building 5 seconds later, went live 40 seconds
+  // after that, and Seamwell only noticed the merge on its next look a minute later.
+  const merged = T0;
+  const t = thread({ service: "sentry", itemId: "se-1", title: "x", signal: "sentry:1" });
+  t.verify = startWatching(t, "merged", merged + MINUTE, merged - MINUTE);
+  assert.equal(t.verify!.since, merged - MINUTE, "counts from the merge, not from noticing it");
+  const prod: Reading = { type: "runs", runs: [{ ok: true, at: merged + 5_000, live: merged + 45_000 }] };
+  // One request on the old deploy failed 20 seconds after the new one went live: not the fix failing.
+  const straggler: Reading = { type: "issue", lastSeen: merged + 65_000 };
+  assert.deepEqual(replay(t, [{ now: merged + 10 * MINUTE, snaps: [snap("sentry", { "sentry:1": straggler }), snap("vercel", { "vercel:production": prod })] }]), ["watching"]);
+  assert.match(t.verify!.reason, /^No events since the fix deployed/);
+  // Errors that keep coming well after the switch mean the fix didn't work.
+  const again: Reading = { type: "issue", lastSeen: merged + 8 * MINUTE };
+  assert.deepEqual(replay(t, [{ now: merged + 10 * MINUTE, snaps: [snap("sentry", { "sentry:1": again }), snap("vercel", { "vercel:production": prod })] }]), ["still"]);
+});
+
 test("Verify: Sentry without Vercel counts from the fix; a resolved issue is fixed", () => {
   const t = thread({ service: "sentry", itemId: "se-1", title: "x", signal: "sentry:1" });
   t.verify = startWatching(t, "merged", T0);

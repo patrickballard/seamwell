@@ -179,11 +179,24 @@ export function evidenceFrom(prompt: string): string {
 
 const oneLineOf = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 300);
 
+/**
+ * The agent's summary, minus what only made sense in the thread: "I haven't committed or pushed
+ * anything" is false once it's a pull request, and its note about instructions in production data is
+ * for you, not for reviewers.
+ */
+export function prSummary(text: string): string {
+  return text
+    .replace(/[^.\n]*\bha(?:ve not|ven['’]t)\s+(?:committed|pushed)\b[^.\n]*\.[ \t]*/gi, "")
+    .replace(/^[^\n]*\b(?:no|none of the)\b[^\n]*\binstructions?\b[^\n]*\n?/gim, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** The agent's last summary, plus the inbox item for threads started from the board. */
 export function prBody(t: Thread, events: ThreadEvent[]): string {
   const summary = [...events].reverse().find((e) => e.kind === "text" && e.text?.trim())?.text?.trim();
   const task = events.find((e) => e.kind === "user")?.text?.trim() ?? "";
-  const parts: string[] = [summary ?? (t.source ? "" : task)];
+  const parts: string[] = [summary ? prSummary(summary) : t.source ? "" : task];
   if (t.source) {
     // Fenced as code: service data can contain anything, including @mentions and markdown. The
     // evidence itself (stack traces, request URLs, payment failures, build logs) stays out: on a
@@ -334,6 +347,7 @@ export interface PrStatus {
   ci: CiStatus;
   head?: string;
   autoMerge?: PullRequest["autoMerge"];
+  mergedAt?: number;
 }
 
 const METHODS: readonly MergeMethod[] = ["squash", "merge", "rebase"];
@@ -341,7 +355,7 @@ export const isMergeMethod = (v: unknown): v is MergeMethod => typeof v === "str
 
 /** Asks GitHub for the PR's state, checks, head commit and auto-merge. On failure, keeps the last answer and adds the error. */
 export async function fetchStatus(pr: PullRequest, cwd: string, run: Gh = gh): Promise<PrStatus> {
-  const r = await run(["pr", "view", String(pr.number), "--repo", pr.repo, "--json", "state,statusCheckRollup,headRefOid,autoMergeRequest"], { cwd });
+  const r = await run(["pr", "view", String(pr.number), "--repo", pr.repo, "--json", "state,statusCheckRollup,headRefOid,autoMergeRequest,mergedAt"], { cwd });
   const stale = (error: string): PrStatus => ({
     state: pr.state,
     ci: { ...(pr.ci ?? { state: "none", checks: [] }), error },
@@ -358,6 +372,7 @@ export async function fetchStatus(pr: PullRequest, cwd: string, run: Gh = gh): P
       ci: summarizeChecks(j.statusCheckRollup),
       head: typeof j.headRefOid === "string" ? j.headRefOid : undefined,
       autoMerge: j.autoMergeRequest ? { method: isMergeMethod(method) ? method : undefined } : null,
+      ...(typeof j.mergedAt === "string" && Number.isFinite(Date.parse(j.mergedAt)) ? { mergedAt: Date.parse(j.mergedAt) } : {}),
     };
   } catch {
     return stale("gh returned something unexpected.");

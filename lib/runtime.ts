@@ -101,7 +101,7 @@ export async function refreshPr(t: Thread): Promise<Thread> {
   const open = c.error ? undefined : pendingComments(c.items, t.pr.addressed);
   const pending = open ? open.map((x) => x.id) : (t.pr.comments?.pending ?? []);
   const trusted = open ? open.filter((x) => x.trusted).map((x) => x.id) : (t.pr.comments?.trusted ?? []);
-  const pr = { ...t.pr, state: s.state, ci: s.ci, head: s.head, autoMerge: s.autoMerge, comments: { pending, trusted, ...(c.error ? { error: c.error } : {}) } };
+  const pr = { ...t.pr, state: s.state, ci: s.ci, head: s.head, autoMerge: s.autoMerge, ...(s.mergedAt ? { mergedAt: s.mergedAt } : {}), comments: { pending, trusted, ...(c.error ? { error: c.error } : {}) } };
   // Only write when something changed: every write moves the thread to the top of the list.
   if (JSON.stringify(pr) === JSON.stringify(t.pr)) return t;
   return update(t.id, { pr }) ?? t;

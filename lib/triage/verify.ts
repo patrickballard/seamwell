@@ -24,6 +24,8 @@ import type { Thread, ThreadSource, Verification } from "../types";
  */
 
 export const QUIET = HOUR;
+/** How long after a deploy goes live an event can still come from the deploy it replaced. */
+const SETTLE = 2 * 60_000;
 export const PAYMENTS_WINDOW = 6 * HOUR;
 /** A key event counts as recovered at 75% of its pre-drop daily average. */
 export const RECOVERED = 0.75;
@@ -77,10 +79,13 @@ export function judge({ source, since, readings, ok, now }: JudgeInput): Verdict
       const prod = readings["vercel:production"];
       const deploy = prod?.type === "runs" ? prod.runs.find((d) => d.ok && d.at >= since) : undefined;
       if (!deploy) return { state: "watching", reason: "Waiting for a production deploy after the fix." };
-      deployAt = deploy.at;
+      // From when the deploy started serving, not when its build began: the old one serves until then.
+      deployAt = deploy.live ?? deploy.at;
       after = "the fix deployed";
     }
-    if (r?.type === "issue" && r.lastSeen > deployAt) return { state: "still", reason: `Sentry saw it again after ${after}.` };
+    // Requests already running on the old deploy can still fail for a moment after the switch; an
+    // event in that window isn't the fix failing. One that keeps happening is caught after it.
+    if (r?.type === "issue" && r.lastSeen > deployAt + SETTLE) return { state: "still", reason: `Sentry saw it again after ${after}.` };
     if (now - deployAt < QUIET) {
       return { state: "watching", reason: `No events since ${after}. Seamwell calls it fixed after an hour without one.` };
     }
@@ -168,8 +173,12 @@ export function nextVerification(t: Thread, snapshots: ServiceSnapshot[], now: n
   return { ...prev, state: v.state, reason, changedAt: v.state === prev.state ? prev.changedAt : now };
 }
 
-/** Starts watching: the thread was archived or its branch merged. */
-export function startWatching(t: Thread, trigger: Verification["trigger"], now: number): Verification | undefined {
+/**
+ * Starts watching: the thread was archived or its branch merged. `since` is when the fix landed:
+ * the pull request's merge time when GitHub reports one. Seamwell only notices a merge on its next
+ * look, and a deploy that started in between (Vercel builds on merge) must still count as the fix's.
+ */
+export function startWatching(t: Thread, trigger: Verification["trigger"], now: number, since = now): Verification | undefined {
   if (!verifiable(t.source)) return undefined;
-  return { state: "watching", since: now, trigger, reason: "Waiting for the first check.", changedAt: now };
+  return { state: "watching", since: Math.min(since, now), trigger, reason: "Waiting for the first check.", changedAt: now };
 }

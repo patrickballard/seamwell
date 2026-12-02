@@ -152,6 +152,8 @@ export interface PullRequest {
   repo: string;
   base?: string;
   state: "open" | "merged" | "closed";
+  /** When it was merged (epoch ms), as GitHub reports it. Fix verification counts deploys from here. */
+  mergedAt?: number;
   ci?: CiStatus;
   /** The head commit GitHub reports. */
   head?: string;

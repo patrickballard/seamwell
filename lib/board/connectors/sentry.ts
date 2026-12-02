@@ -2,7 +2,7 @@
 import { sentryImpact } from "../impact";
 import { arr, either, expectShape, obj, opt } from "../shape";
 import type { CodeRef, Connector, FetchResult, ItemKind, Reading } from "../types";
-import { DAY, HOUR, baseUrl, fmtCompact, fmtInt, seg } from "../util";
+import { DAY, HOUR, baseUrl, fmtCompact, fmtInt, plural, seg } from "../util";
 
 /** The fields of an issue Seamwell reads. */
 const ISSUES = arr(
@@ -145,7 +145,7 @@ export const sentry: Connector = {
           id: `se-${i.id}`,
           tone: isRegressed(i) || isEscalating(i) || i.level === "fatal" ? "bad" : "warn",
           title: `${kind}: ${i.title}`,
-          detail: `${i.shortId}${i.culprit ? ` · ${i.culprit}` : ""} · ${fmtInt(Number(i.count) || 0)} events · ${fmtInt(i.userCount ?? 0)} users`,
+          detail: `${i.shortId}${i.culprit ? ` · ${i.culprit}` : ""} · ${plural(Number(i.count) || 0, "event")} · ${plural(Number(i.userCount) || 0, "user")}`,
           at: Date.parse(i.lastSeen),
           since: burstStart(i, now),
           where: codeRef(i),

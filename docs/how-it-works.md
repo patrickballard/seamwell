@@ -323,11 +323,13 @@ Each item carries a `signal` that stays the same across refreshes, such as `sent
 
 | Signal | Fixed when | Still happening when |
 | --- | --- | --- |
-| Sentry issue | An hour passes with no event after the first production deploy that followed the fix (or after the fix, if Vercel isn't connected), or Sentry stops listing it as unresolved | Any event after that deploy |
+| Sentry issue | An hour passes with no event after the first production deploy that followed the fix (or after the fix, if Vercel isn't connected), or Sentry stops listing it as unresolved | An event more than 2 minutes after that deploy went live. Requests still running on the old deploy can fail for a moment after the switch, so those are ignored |
 | GitHub workflow | The latest run of that workflow on that branch after the fix passed | It failed |
 | Vercel deploy | The latest production deploy (or preview on that branch) after the fix is ready | It failed |
 | Stripe failed payments | Six hours after the fix, failures since then are below spike rate | Three or more failures at spike rate since the fix |
 | PostHog key event | A full day after the fix is within 25% of the daily count from before the drop | That day is more than 25% below |
+
+"After the fix" means the pull request's merge time as GitHub reports it, not when Seamwell noticed the merge, so a deploy that Vercel started the moment the merge landed still counts.
 
 The verdict shows on the thread, in the sidebar's **Watching** list, on the inbox row, and in **Fixes being checked** under the inbox, each linking to the thread. A fixed signal that comes back turns into **Still happening** ("Came back after it was fixed"). Its row then offers **Continue fix…**, which sends the new evidence to the same thread: Seamwell checks the branch out again in its old worktree folder, and the agent resumes its session there. A merged pull request is dropped from the thread at that point, so the new work can go up as a new one. If a service can't be reached, the last verdict stands. A squash merge done without a Seamwell pull request isn't detected; archive the thread instead.
 
