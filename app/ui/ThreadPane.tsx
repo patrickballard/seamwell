@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PullRequest, ThreadEvent, ThreadView } from "@/lib/types";
+import { useCommand } from "./commands";
 import DiffView from "./DiffView";
 import { IconArchive, IconArrowUp, IconBranch, IconChevron, IconPullRequest, IconStop, IconWrench, ToneGlyph } from "./Icons";
 import Markdown from "./Markdown";
@@ -149,6 +150,11 @@ export default function ThreadPane({
     for (const e of events) if (e.kind === "approval_result" && e.callId) m.set(e.callId, e);
     return m;
   }, [events]);
+
+  // Keyboard and palette commands from the app shell (lib/shortcuts.ts).
+  useCommand("thread.toggleChanges", (d) => (d.threadId === id ? void setTab((t) => (t === "activity" ? "changes" : "activity")) : false));
+  useCommand("approval.approve", (d) => (d.threadId === id && d.approvalId ? void answer(d.approvalId, "allow") : false));
+  useCommand("approval.deny", (d) => (d.threadId === id && d.approvalId ? void answer(d.approvalId, "deny") : false));
 
   async function answer(approvalId: string, answer: "allow" | "allow_always" | "deny") {
     const res = await fetch(`/api/threads/${id}/approvals`, {
@@ -422,7 +428,7 @@ export default function ThreadPane({
                     );
                   }
                   return (
-                    <div key={e.seq} className="alert open">
+                    <div key={e.seq} className="alert open" data-approval-id={e.callId} tabIndex={0} aria-keyshortcuts="A D">
                       <div className="alert-head">
                         <ToneGlyph tone="warn" />
                         <div>
