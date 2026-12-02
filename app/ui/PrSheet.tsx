@@ -48,7 +48,8 @@ export default function PrSheet({ thread, onClose }: { thread: ThreadView; onClo
       const res = await fetch(`/api/threads/${thread.id}/pr`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, body }),
+        // Pushing to an open pull request: the server names the commit as a follow-up.
+        body: JSON.stringify(update ? { title: "", body: "" } : { title, body }),
       });
       const data = await res.json();
       if (!res.ok) {

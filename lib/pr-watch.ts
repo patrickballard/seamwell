@@ -37,13 +37,15 @@ export async function sendFixCi(t: Thread, origin: string): Promise<string[]> {
 }
 
 /** Sends every review comment the agent hasn't seen yet as one follow-up. Returns how many. */
-export async function sendComments(t: Thread, origin: string, opts: { trustedOnly?: boolean } = {}): Promise<number> {
+export async function sendComments(t: Thread, origin: string, opts: { trustedOnly?: boolean; only?: string[] } = {}): Promise<number> {
   if (!t.pr || t.pr.state !== "open") throw new PrError("There's no open pull request.", 409);
   const { items, error } = await fetchComments(t.pr, t.worktreePath);
   if (error) throw new PrError(`Couldn't read the review comments: ${error}`, 502);
   // On its own, Watch PR only sends comments from people with write access: on a public repo anyone
   // can comment, and the agent acts on what it's sent. Others wait for you to send them.
-  const pending = pendingComments(items, t.pr.addressed).filter((c) => !opts.trustedOnly || c.trusted);
+  // `only`: Watch PR sends just the comments that arrived since it was turned on. The ones that were
+  // already there are left for you to send with the button, as the docs say.
+  const pending = pendingComments(items, t.pr.addressed).filter((c) => (!opts.trustedOnly || c.trusted) && (!opts.only || opts.only.includes(c.id)));
   if (!pending.length) throw new PrError("There are no new review comments.", 409);
   runTurn(t, addressCommentsPrompt(t.pr, pending), origin);
   const cur = getThread(t.id) ?? t;
@@ -151,7 +153,7 @@ export async function checkThread(t: Thread, origin: string): Promise<"ci" | "co
   });
   try {
     if (action === "ci") await sendFixCi(t, origin);
-    else await sendComments(t, origin, { trustedOnly: true });
+    else await sendComments(t, origin, { trustedOnly: true, only: fresh });
   } catch (e) {
     const cur = getThread(t.id)!;
     // Don't retry the same thing every minute: it waits for the next new failure or comment.

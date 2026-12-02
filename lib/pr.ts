@@ -263,7 +263,9 @@ export async function publish(t: Thread, input: { title: string; body: string },
   if (!url) throw new PrError("This repository has no origin remote. Add one with `git remote add origin <url>`, then try again.");
 
   const wt = fs.existsSync(t.worktreePath) ? t.worktreePath : undefined;
-  const committed = wt ? await snapshotWorktree(wt, input.title || t.title) : false;
+  // A later push to an open pull request is a follow-up, not the thread's first change again.
+  const message = input.title || (t.pr?.state === "open" ? `Follow-up on #${t.pr.number}` : t.title);
+  const committed = wt ? await snapshotWorktree(wt, message) : false;
   const cwd = wt ?? t.repoPath;
 
   const ahead = Number((await git(t.repoPath, ["rev-list", "--count", `${t.baseRef}..${t.branch}`])).trim());
