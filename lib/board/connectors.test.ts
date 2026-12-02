@@ -316,3 +316,13 @@ test("Sentry: uses the organization issues endpoint, and copes with missing titl
   assert.deepEqual(s.items.map((i) => i.title), ["New: Untitled issue"], "an issue with no times is left out");
   assert.equal(s.items[0].at, NOW - HOUR);
 });
+
+test("Vercel: a failed production deploy says the last good one is still serving", async () => {
+  const dep = (uid: string, state: string, ago: number, msg: string) => ({ uid, created: NOW - ago, url: `${uid}.vercel.app`, target: "production", state, meta: { githubCommitRef: "main", githubCommitMessage: msg } });
+  const http = async () => ({ deployments: [dep("d2", "ERROR", 5 * 60_000, "Rename plan price field"), dep("d1", "READY", HOUR, "Fix coupon lookup")] });
+  const s = await runConnector(byId.vercel, { project: "p", token: "t" }, http, NOW);
+  assert.equal(s.ok, true, s.error);
+  assert.equal(metric(s, "prod").value, "Last deploy failed");
+  assert.equal(metric(s, "prod").sub, "Still serving the deploy from 1h ago · Fix coupon lookup");
+  assert.equal(metric(s, "prod").tone, "bad");
+});

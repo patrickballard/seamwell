@@ -57,6 +57,8 @@ export const vercel: Connector = {
 
     const prod = deps.find((d) => d.target === "production");
     const prodState = prod ? STATE[state(prod)] ?? { label: state(prod), tone: "neutral" as Tone } : null;
+    // A failed production deploy leaves the last good one serving: the site isn't down, say so.
+    const serving = prod && state(prod) !== "READY" ? deps.find((d) => d.target === "production" && state(d) === "READY") : undefined;
     const failed = deps.filter((d) => state(d) === "ERROR");
 
     // A branch is broken when its most recent deployment failed.
@@ -129,8 +131,12 @@ export const vercel: Connector = {
         {
           id: "prod",
           label: "Production",
-          value: prodState?.label ?? "No deploys",
-          sub: prod ? `${ago(prod.created, now)} · ${message(prod) || prod.url || prod.uid}` : "None in the last 7 days",
+          value: serving && state(prod) === "ERROR" ? "Last deploy failed" : (prodState?.label ?? "No deploys"),
+          sub: serving
+            ? `Still serving the deploy from ${ago(serving.created, now)} · ${message(serving) || serving.url || serving.uid}`
+            : prod
+              ? `${ago(prod.created, now)} · ${message(prod) || prod.url || prod.uid}`
+              : "None in the last 7 days",
           tone: prodState?.tone ?? "neutral",
           href: prod ? (prod.url ? `https://${prod.url}` : link(prod)) : undefined,
         },

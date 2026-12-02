@@ -6,6 +6,7 @@ import type { DiffFile } from "../types";
 import { HOUR, ago, baseUrl, seg } from "../board/util";
 import { MCP_SERVICES, type McpOption, serviceNote, serviceServer } from "./mcp";
 import { githubApp } from "../oauth/github";
+import { allThreads } from "../store";
 
 /**
  * A context pack is everything an agent should know before it starts fixing an inbox item:
@@ -38,6 +39,13 @@ export interface ContextDeps {
   demo: boolean;
   /** Looks up an earlier fix for a similar problem (lib/triage/history.ts). Optional, so tests can leave it out. */
   previous?: (item: InboxItem, related: InboxItem[]) => Promise<PreviousFix | undefined>;
+  /** Signals whose fix Seamwell has confirmed. Defaults to the saved threads'. */
+  fixedSignals?: Set<string>;
+}
+
+/** Signals of problems whose fix Seamwell confirmed: still listed by their service, but over. */
+function confirmedFixed(): Set<string> {
+  return new Set(allThreads().flatMap((t) => (t.verify?.state === "fixed" && t.source?.signal ? [t.source.signal] : [])));
 }
 
 /** An earlier fix thread for the same or a similar problem, and what it changed. */
@@ -271,7 +279,13 @@ export async function buildContext(service: ServiceId, itemId: string, deps: Con
   const item = all.find((i) => i.service === service && i.id === itemId);
   if (!item) throw new Error("That inbox item is gone. Refresh the board and try again.");
 
-  const related = correlate(item, all);
+  // A problem whose fix is confirmed isn't evidence for a new one (seen live: a failed build's
+  // pack pulled in a Sentry error fixed an hour before), unless it's the item being fixed.
+  const fixed = deps.fixedSignals ?? confirmedFixed();
+  const related = correlate(
+    item,
+    all.filter((i) => i === item || !i.signal || !fixed.has(i.signal)),
+  );
   const suspect = suspectCommit(item, related);
   const cfg = (id: ServiceId) => deps.configFor(id);
   const jobs: Promise<Section[]>[] = [];
