@@ -1,0 +1,15 @@
+# The canary repository's workflow. It fails on purpose, so Seamwell's live check can confirm it
+# notices a failing run on the default branch. Started each night by `npm run live:seed`.
+name: Canary
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checkout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo "TypeError: Cannot read properties of undefined (reading 'priceId')"
+          exit 1

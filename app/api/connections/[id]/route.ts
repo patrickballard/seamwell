@@ -1,6 +1,5 @@
 import { deleteConfig, resolveValues, saveConfig, view } from "@/lib/board/config";
-import { connector, DEMO, invalidate, runConnector } from "@/lib/board/service";
-import { liveHttp } from "@/lib/board/util";
+import { connector, DEMO, invalidate, runRecorded } from "@/lib/board/service";
 import { body, error, guard, json } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -20,7 +19,8 @@ export async function PUT(req: Request, { params }: Ctx) {
   const { values, error: invalid } = resolveValues(c, incoming);
   if (!values) return error(400, invalid ?? "Check the fields.");
 
-  const snap = await runConnector(c, values, liveHttp);
+  // Recorded, so Inspect can show what went wrong when the test fails.
+  const snap = await runRecorded(c, values);
   if (!snap.ok) return error(400, `Not saved. ${snap.error}`);
 
   saveConfig(c, values);

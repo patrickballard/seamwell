@@ -36,6 +36,12 @@ The second command is an end-to-end smoke test, 68 checks, run against a server 
 
 The smoke test also opens pull requests without touching GitHub. `dev:fake` swaps in `scripts/fake-gh.js` for the GitHub CLI. Each test repo's `origin` is a URL on `github.smoke.test`, a host that can't resolve, and `git config url.<bare>.insteadOf` rewrites it to a local bare repo. So every push lands on your machine. The fake `gh` opens PRs, reports a failing check and serves a log, so the full flow is covered: push, open, poll CI, Fix CI, push again. A second repo with a plain local remote covers the fallback without `gh`.
 
+```bash
+SEAMWELL_LIVE_GITHUB='{"repo":"nodejs/node"}' npm run live:check
+```
+
+Live checks run connectors against real accounts. Every connector checks the fields it reads with `expectShape` (`lib/board/shape.ts`), and every result goes through a sanity check, so a changed API fails with a clear message rather than showing wrong numbers. Nightly CI runs these against test accounts with known problems planted in them; [live-checks.md](live-checks.md) covers the setup.
+
 ## Layout
 
 ```
@@ -47,7 +53,7 @@ lib/
   pr.ts        Push, open the PR with gh, CI status, Fix CI prompt
   http.ts      Localhost-only guard and JSON helpers
   board/
-    connectors/  one file per tool (17), each with its own demo data
+    connectors/  one file per tool (21), each with its own demo data
     catalog.ts   Names, categories and brand colours, safe for the browser
     service.ts   Registry, one-minute cache, inbox merge
     config.ts    Credential file (mode 600) and masking
@@ -77,7 +83,7 @@ bin/
 
 Add an agent by writing an adapter in `lib/agents.ts`. It needs `args()` to build the command line and `parse()` to map one output line to events.
 
-Add a tool by writing a connector in `lib/board/connectors/` with its fields, `fetch()` and `demo` data, adding it to `CONNECTORS` in `lib/board/service.ts` and to `lib/board/catalog.ts`, then running `npm run docs:tools` to update the tools list and logo strip. Logos come from Simple Icons; add the path to `app/ui/logos.ts`.
+Add a tool by writing a connector in `lib/board/connectors/` with its fields, `fetch()` and `demo` data, adding it to `CONNECTORS` in `lib/board/service.ts` and to `lib/board/catalog.ts`, then running `npm run docs:tools` to update the tools list and logo strip. Logos come from Simple Icons; add the path to `app/ui/logos.ts`. Wrap each response in `expectShape` with the fields you read, so an API change fails clearly. New tools start as Beta; set `verified: true` in the catalog once they pass [live checks](live-checks.md) against a real account.
 
 ## Settings
 

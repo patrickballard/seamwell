@@ -7,7 +7,7 @@
   <img alt="The Seamwell board: a live incident across seven tools, a ranked inbox, and a card for each tool on the stack" src="docs/images/board-light.png">
 </picture>
 
-Something breaks in production and eight tools tell you about it at once: a Sentry regression, a Datadog alert, a PagerDuty page, a red CI run, failed payments in Stripe, a dip in PostHog. Seamwell puts them on one board, works out that they're one problem that started with one deploy, ranks it by what it costs you, and hands it to Claude Code or Codex with the evidence already gathered. You approve anything beyond editing files. Once the fix ships, Seamwell checks that the problem actually went away.
+Something breaks in production and eight tools tell you about it at once: a Sentry regression, a Datadog alert, a PagerDuty page, a red CI run, a backed-up GPU queue, failed payments in Stripe, a dip in PostHog. Seamwell puts them on one board, works out that they're one problem that started with one deploy, ranks it by what it costs you, and hands it to Claude Code or Codex with the evidence already gathered. You approve anything beyond editing files. Once the fix ships, Seamwell checks that the problem actually went away.
 
 It's a free, open-source app that runs on your machine. It reads your tools with read-only tokens, runs the agent CLI you already have, and keeps everything local.
 
@@ -55,10 +55,10 @@ You need Node.js 20.9 or newer, git, and [Claude Code](https://claude.com/claude
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/works-with-dark.svg">
-  <img alt="GitHub, GitLab, Vercel, Netlify, Cloudflare, Render, Sentry, Datadog, Better Stack, PagerDuty, Linear, Supabase, Clerk, Stripe, Lemon Squeezy, PostHog and Plausible" src="docs/images/works-with-light.svg">
+  <img alt="GitHub, GitLab, Vercel, Netlify, Cloudflare, Render, Sentry, Datadog, Better Stack, PagerDuty, Linear, Supabase, Clerk, Replicate, RunPod, Hugging Face, Baseten, Stripe, Lemon Squeezy, PostHog and Plausible" src="docs/images/works-with-light.svg">
 </picture>
 
-Every connection is read-only. [tools.md](docs/tools.md) lists what each one reads and the exact token to create. Agents: Claude Code, and Codex (see Status below).
+Seamwell only reads from your tools. [tools.md](docs/tools.md) lists what it reads from each one, the exact token to create, and which services can't issue read-only tokens. Agents: Claude Code, and Codex (see Status below).
 
 ## Privacy and security
 
@@ -74,7 +74,7 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 Seamwell is early. What's been checked, and what hasn't:
 
 - **Tested end to end** with Claude Code: threads, approvals, follow-ups, diffs, archive, and fixing the demo bug with the real agent.
-- **Connectors** are tested against fixtures shaped like each API's documented responses, but most haven't run against real accounts yet. The first time you connect one, compare its numbers with the tool's own dashboard, and please [open an issue](https://github.com/patrickballard/seamwell/issues) if they differ.
+- **Connectors** are tested against fixtures shaped like each API's documented responses, and marked **Beta** until they pass the nightly [live checks](docs/live-checks.md) against a real account. If a connector's numbers differ from the tool's own dashboard, open Connections, use **Inspect**, and [open an issue](https://github.com/patrickballard/seamwell/issues) with the copied report. It holds the response structure only, no values.
 - **Codex** follows the documented `codex exec --json` format but hasn't been run yet.
 - **Pull requests** have been tested against local remotes, not github.com.
 - macOS and Linux. Windows isn't tested.
@@ -83,6 +83,7 @@ Seamwell is early. What's been checked, and what hasn't:
 
 - [How it works](docs/how-it-works.md): threads, worktree setup, the board, the context pack, approvals, pull requests, ranking and fix verification.
 - [Tools](docs/tools.md): every connector and the token it needs.
+- [Live checks](docs/live-checks.md): how connectors are tested against real accounts every night.
 - [Developing Seamwell](docs/development.md): running from source, tests, layout, settings. Contributions welcome; start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Logos are trademarks of their owners, shown only to identify each integration, from [Simple Icons](https://simpleicons.org) (CC0).

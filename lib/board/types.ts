@@ -15,7 +15,11 @@ export type ServiceId =
   | "lemonsqueezy"
   | "posthog"
   | "plausible"
-  | "clerk";
+  | "clerk"
+  | "replicate"
+  | "runpod"
+  | "huggingface"
+  | "baseten";
 
 /** Semantic state, shown as a stripe or dot. Separate from the accent colour. */
 export type Tone = "ok" | "warn" | "bad" | "info" | "neutral";
@@ -63,7 +67,18 @@ export type ItemKind =
   | "lemonsqueezy.past-due"
   | "lemonsqueezy.failed-payments"
   | "plausible.visitors-drop"
-  | "clerk.signups-drop";
+  | "clerk.signups-drop"
+  | "replicate.failures"
+  | "runpod.failures"
+  | "runpod.backlog"
+  | "runpod.unhealthy"
+  | "runpod.low-balance"
+  | "huggingface.endpoint-failed"
+  | "huggingface.endpoint-stuck"
+  | "huggingface.error-rate"
+  | "baseten.deployment-failed"
+  | "baseten.deployment-stuck"
+  | "baseten.error-rate";
 
 /** How much an item matters, on one scale across services (see lib/board/impact.ts). */
 export interface Impact {
@@ -118,11 +133,45 @@ export type Reading =
   /** PostHog: complete days, oldest first, the daily baseline before the latest day, and today so far. */
   | { type: "daily"; days: { start: number; count: number }[]; baseline: number; today: number; dayFraction: number };
 
+export type ErrorKind = "drift" | "auth" | "rate" | "network" | "other";
+
+/** One API request from a connector's latest run, for Inspect. Never holds request headers. */
+export interface CallRecord {
+  method: string;
+  /** With any token-like query parameters replaced. */
+  url: string;
+  status?: number;
+  ms: number;
+  ok: boolean;
+  error?: string;
+  /** From the response's rate-limit headers, when it sends them. */
+  rate?: { remaining: number; limit?: number; reset?: number };
+  bytes?: number;
+  /** The response's structure with every value removed (see lib/board/shape.ts). */
+  outline?: unknown;
+  /** The start of the raw response. Kept in memory only, and left out of copied reports. */
+  preview?: string;
+}
+
+/** A connector's latest run, for Inspect. */
+export interface RunRecord {
+  service: ServiceId;
+  at: number;
+  ms: number;
+  ok: boolean;
+  error?: string;
+  errorKind?: ErrorKind;
+  demo: boolean;
+  calls: CallRecord[];
+}
+
 export interface ServiceSnapshot {
   service: ServiceId;
   label: string;
   ok: boolean;
   error?: string;
+  /** What kind of failure: a changed API response, a rejected token, a rate limit, or anything else. */
+  errorKind?: ErrorKind;
   fetchedAt: number;
   /** e.g. "test mode" for a Stripe test key. */
   badge?: string;

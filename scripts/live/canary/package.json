@@ -1,0 +1,8 @@
+{
+  "name": "seamwell-canary",
+  "private": true,
+  "description": "A project whose build always fails, for Seamwell's live checks. Deploy it to Vercel and create a deploy hook.",
+  "scripts": {
+    "build": "echo 'Seamwell canary: this build fails on purpose' && exit 1"
+  }
+}

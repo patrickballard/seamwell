@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import type { ConnectionView, ServiceId } from "@/lib/board/types";
+import { BETA_NOTE, TOOL } from "@/lib/board/catalog";
 import { IconExternal } from "./Icons";
+import Inspect from "./Inspect";
 import { ServiceChip } from "./ServiceChip";
 import Sheet from "./Sheet";
 import { usePrefs } from "./usePrefs";
@@ -24,6 +26,7 @@ export default function Connections({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [saves, setSaves] = useState(0);
 
   useEffect(() => {
     fetch("/api/connections")
@@ -70,6 +73,7 @@ export default function Connections({
     });
     const data = await res.json();
     setBusy(false);
+    setSaves((n) => n + 1);
     if (!res.ok) {
       setMsg({ tone: "bad", text: data.error ?? "Couldn't connect." });
       return;
@@ -123,7 +127,14 @@ export default function Connections({
         </nav>
 
         {current && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>
           <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
+            {!TOOL[current.id]?.verified && (
+              <p className="beta-note">
+                <span className="pill beta">Beta</span>
+                <span>{BETA_NOTE}</span>
+              </p>
+            )}
             <p className="hint" style={{ margin: 0, fontSize: 12.5 }}>
               {current.setup}{" "}
               <a href={current.docsUrl} target="_blank" rel="noreferrer" style={{ whiteSpace: "nowrap" }}>
@@ -179,6 +190,8 @@ export default function Connections({
               </button>
             </div>
           </form>
+          <Inspect id={current.id} refreshKey={saves} />
+          </div>
         )}
       </div>
     </Sheet>

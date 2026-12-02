@@ -33,6 +33,8 @@
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 3100",
     "docs:tools": "SEAMWELL_SECRETS=file SEAMWELL_DATA=${TMPDIR:-/tmp}/sw-docs node --import tsx scripts/tools-doc.ts",
+    "live:check": "SEAMWELL_SECRETS=file SEAMWELL_DATA=$(mktemp -d \"${TMPDIR:-/tmp}/sw-live-XXXXXX\") node --import tsx scripts/live-check.ts",
+    "live:seed": "node --import tsx scripts/live-seed.ts",
     "typecheck": "tsc --noEmit",
     "dev:fake": "SEAMWELL_SECRETS=file SEAMWELL_DATA=${TMPDIR:-/tmp}/seamwell-dev SEAMWELL_CLAUDE_BIN=./scripts/fake-claude.js SEAMWELL_GH_BIN=./scripts/fake-gh.js SEAMWELL_DIST_DIR=.next-fake next dev -H 127.0.0.1 -p 3101",
     "test": "SEAMWELL_SECRETS=file SEAMWELL_DATA=$(mktemp -d \"${TMPDIR:-/tmp}/sw-test-XXXXXX\") node --import tsx --test lib/*.test.ts lib/board/*.test.ts lib/fix/*.test.ts lib/diff/*.test.ts lib/triage/*.test.ts",

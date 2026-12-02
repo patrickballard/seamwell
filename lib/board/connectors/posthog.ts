@@ -1,9 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { dropImpact } from "../impact";
+import { arr, expectShape, obj, tuple } from "../shape";
 import type { Connector, FetchResult, Reading } from "../types";
 import { DAY, baseUrl, fmtCompact, fmtInt, fmtPct, pctChange, seg, startOfDayUTC } from "../util";
 
 const DAYS = 14;
+
+/** One row per day: [day, users, pageviews, key events]. */
+const RESULT = obj({ results: arr(tuple("date", "numeric", "numeric", "numeric")) });
 
 // HogQL placeholders ({key_event}) keep the user's event name out of the query string.
 const QUERY = `
@@ -38,13 +42,14 @@ export const posthog: Connector = {
 
   async fetch(cfg, http, now): Promise<FetchResult> {
     const host = baseUrl(cfg.host, "https://us.posthog.com");
-    const res = await http(`${host}/api/projects/${seg(cfg.project)}/query/`, {
+    const raw = await http(`${host}/api/projects/${seg(cfg.project)}/query/`, {
       method: "POST",
       headers: { Authorization: `Bearer ${cfg.token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         query: { kind: "HogQLQuery", query: QUERY, values: { key_event: cfg.keyEvent ?? "" } },
       }),
     });
+    const res = expectShape("PostHog", "query result", raw, RESULT);
 
     // Fill the 14-day window so missing days count as zero. Index DAYS-1 is today (partial).
     const today = startOfDayUTC(now);

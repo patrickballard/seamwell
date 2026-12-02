@@ -1,0 +1,88 @@
+name: Live checks
+
+# Runs the connectors against real test accounts every night, so a change in a service's API shows
+# up here before it shows up as wrong numbers for someone. Setup: docs/live-checks.md.
+# Tools without settings are skipped, so this passes (and does nothing) on forks.
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Plant known problems in the test accounts first
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-checks
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Plant known problems
+        id: seed
+        if: github.event_name == 'schedule' || inputs.seed
+        continue-on-error: true
+        run: npm run live:seed
+        env:
+          SEAMWELL_SEED_GITHUB: ${{ secrets.SEAMWELL_SEED_GITHUB }}
+          SEAMWELL_SEED_VERCEL_HOOK: ${{ secrets.SEAMWELL_SEED_VERCEL_HOOK }}
+          SEAMWELL_SEED_SENTRY_DSN: ${{ secrets.SEAMWELL_SEED_SENTRY_DSN }}
+          SEAMWELL_SEED_STRIPE_KEY: ${{ secrets.SEAMWELL_SEED_STRIPE_KEY }}
+          SEAMWELL_SEED_POSTHOG: ${{ secrets.SEAMWELL_SEED_POSTHOG }}
+
+      - name: Wait for builds and event ingestion
+        if: steps.seed.outcome == 'success'
+        run: sleep 150
+
+      - name: Check every configured tool
+        run: npm run live:check -- --report live-report.json ${{ steps.seed.outcome == 'success' && '--seeded' || '' }}
+        env:
+          # Which seeders ran, so only those tools are expected to show a planted problem.
+          SEAMWELL_SEED_GITHUB: ${{ secrets.SEAMWELL_SEED_GITHUB }}
+          SEAMWELL_SEED_VERCEL_HOOK: ${{ secrets.SEAMWELL_SEED_VERCEL_HOOK }}
+          SEAMWELL_SEED_SENTRY_DSN: ${{ secrets.SEAMWELL_SEED_SENTRY_DSN }}
+          SEAMWELL_SEED_STRIPE_KEY: ${{ secrets.SEAMWELL_SEED_STRIPE_KEY }}
+          SEAMWELL_SEED_POSTHOG: ${{ secrets.SEAMWELL_SEED_POSTHOG }}
+          SEAMWELL_LIVE_GITHUB: ${{ secrets.SEAMWELL_LIVE_GITHUB }}
+          SEAMWELL_LIVE_GITLAB: ${{ secrets.SEAMWELL_LIVE_GITLAB }}
+          SEAMWELL_LIVE_VERCEL: ${{ secrets.SEAMWELL_LIVE_VERCEL }}
+          SEAMWELL_LIVE_NETLIFY: ${{ secrets.SEAMWELL_LIVE_NETLIFY }}
+          SEAMWELL_LIVE_CLOUDFLARE: ${{ secrets.SEAMWELL_LIVE_CLOUDFLARE }}
+          SEAMWELL_LIVE_RENDER: ${{ secrets.SEAMWELL_LIVE_RENDER }}
+          SEAMWELL_LIVE_SENTRY: ${{ secrets.SEAMWELL_LIVE_SENTRY }}
+          SEAMWELL_LIVE_DATADOG: ${{ secrets.SEAMWELL_LIVE_DATADOG }}
+          SEAMWELL_LIVE_BETTERSTACK: ${{ secrets.SEAMWELL_LIVE_BETTERSTACK }}
+          SEAMWELL_LIVE_PAGERDUTY: ${{ secrets.SEAMWELL_LIVE_PAGERDUTY }}
+          SEAMWELL_LIVE_LINEAR: ${{ secrets.SEAMWELL_LIVE_LINEAR }}
+          SEAMWELL_LIVE_SUPABASE: ${{ secrets.SEAMWELL_LIVE_SUPABASE }}
+          SEAMWELL_LIVE_CLERK: ${{ secrets.SEAMWELL_LIVE_CLERK }}
+          SEAMWELL_LIVE_STRIPE: ${{ secrets.SEAMWELL_LIVE_STRIPE }}
+          SEAMWELL_LIVE_LEMONSQUEEZY: ${{ secrets.SEAMWELL_LIVE_LEMONSQUEEZY }}
+          SEAMWELL_LIVE_POSTHOG: ${{ secrets.SEAMWELL_LIVE_POSTHOG }}
+          SEAMWELL_LIVE_PLAUSIBLE: ${{ secrets.SEAMWELL_LIVE_PLAUSIBLE }}
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-report
+          path: live-report.json
+          if-no-files-found: ignore
+          retention-days: 30

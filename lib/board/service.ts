@@ -1,10 +1,12 @@
 import { getConfig } from "./config";
 import { betterstack } from "./connectors/betterstack";
+import { baseten } from "./connectors/baseten";
 import { clerk } from "./connectors/clerk";
 import { cloudflare } from "./connectors/cloudflare";
 import { datadog } from "./connectors/datadog";
 import { github } from "./connectors/github";
 import { gitlab } from "./connectors/gitlab";
+import { huggingface } from "./connectors/huggingface";
 import { lemonsqueezy } from "./connectors/lemonsqueezy";
 import { linear } from "./connectors/linear";
 import { netlify } from "./connectors/netlify";
@@ -12,14 +14,17 @@ import { pagerduty } from "./connectors/pagerduty";
 import { plausible } from "./connectors/plausible";
 import { posthog } from "./connectors/posthog";
 import { render } from "./connectors/render";
+import { replicate } from "./connectors/replicate";
+import { runpod } from "./connectors/runpod";
 import { sentry } from "./connectors/sentry";
 import { stripe } from "./connectors/stripe";
 import { supabase } from "./connectors/supabase";
 import { vercel } from "./connectors/vercel";
 import { DEMO_CONFIG, demoHttp } from "./fixtures";
 import type { Prefs } from "../prefs";
-import type { BoardData, Connector, ItemKind, Http, InboxItem, ServiceId, ServiceSnapshot, Tone } from "./types";
-import { DAY, liveHttp } from "./util";
+import { DriftError, isDrift } from "./shape";
+import type { BoardData, CallRecord, Connector, ErrorKind, FetchResult, ItemKind, Http, InboxItem, RunRecord, ServiceId, ServiceSnapshot, Tone } from "./types";
+import { DAY, HttpError, makeLiveHttp, traceHttp } from "./util";
 
 /** In catalogue order (lib/board/catalog.ts), which is the board's order until someone picks their own. */
 export const CONNECTORS: Connector[] = [
@@ -36,6 +41,10 @@ export const CONNECTORS: Connector[] = [
   linear,
   supabase,
   clerk,
+  replicate,
+  runpod,
+  huggingface,
+  baseten,
   stripe,
   lemonsqueezy,
   posthog,
@@ -50,10 +59,45 @@ export function connector(id: string): Connector | undefined {
   return BY_ID[id as ServiceId];
 }
 
+const BROKEN = /\bNaN\b|\bundefined\b|Invalid Date|Infinity/;
+
+/**
+ * Catches a connector that read a changed response without noticing: numbers that came out as NaN,
+ * dates that didn't parse. Wrong numbers on the board are worse than an error.
+ */
+export function sanity(label: string, r: FetchResult) {
+  for (const m of r.metrics) {
+    if (BROKEN.test(m.value)) throw new DriftError(`${label} returned data Seamwell couldn't read: ${m.label} came out as "${m.value}". Seamwell probably needs an update for this.`);
+    if (m.series?.some((n) => !Number.isFinite(n))) throw new DriftError(`${label} returned data Seamwell couldn't read: the ${m.label} chart has gaps that aren't numbers.`);
+  }
+  for (const i of r.items) {
+    if (!Number.isFinite(i.at)) throw new DriftError(`${label} returned data Seamwell couldn't read: "${i.title}" has no valid time.`);
+  }
+  for (const [key, reading] of Object.entries(r.readings ?? {})) {
+    const nums =
+      reading.type === "issue"
+        ? [reading.lastSeen]
+        : reading.type === "runs"
+          ? reading.runs.map((x) => x.at)
+          : reading.type === "failures"
+            ? [...reading.times, reading.usualPerDay]
+            : [reading.baseline, reading.today, ...reading.days.flatMap((d) => [d.start, d.count])];
+    if (nums.some((n) => !Number.isFinite(n))) throw new DriftError(`${label} returned data Seamwell couldn't read for ${key}.`);
+  }
+}
+
+export function errorKind(e: unknown): ErrorKind {
+  if (isDrift(e)) return "drift";
+  if (e instanceof HttpError) return e.status === 401 || e.status === 403 ? "auth" : e.status === 429 ? "rate" : "other";
+  if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError" || /fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET/.test(e.message + String((e as { cause?: unknown }).cause ?? "")))) return "network";
+  return "other";
+}
+
 /** Runs one connector and never throws: a failure becomes a snapshot with `ok: false`. */
 export async function runConnector(c: Connector, cfg: Record<string, string>, http: Http, now = Date.now()): Promise<ServiceSnapshot> {
   try {
     const r = await c.fetch(cfg, http, now);
+    sanity(c.label, r);
     return {
       service: c.id,
       label: c.label,
@@ -71,6 +115,7 @@ export async function runConnector(c: Connector, cfg: Record<string, string>, ht
       label: c.label,
       ok: false,
       error: e instanceof Error ? e.message : String(e),
+      errorKind: errorKind(e),
       fetchedAt: now,
       metrics: [],
       items: [],
@@ -81,9 +126,26 @@ export async function runConnector(c: Connector, cfg: Record<string, string>, ht
 const g = globalThis as unknown as {
   __swBoardCache?: Map<ServiceId, ServiceSnapshot>;
   __swBoardInflight?: Map<ServiceId, Promise<ServiceSnapshot>>;
+  __swRuns?: Map<ServiceId, RunRecord>;
 };
 const cache = (g.__swBoardCache ??= new Map());
 const inflight = (g.__swBoardInflight ??= new Map());
+const runs = (g.__swRuns ??= new Map());
+
+/** Runs a connector and keeps a record of its requests for Inspect. */
+export async function runRecorded(c: Connector, cfg: Record<string, string>, now = Date.now()): Promise<ServiceSnapshot> {
+  const calls: CallRecord[] = [];
+  const http = DEMO ? traceHttp(demoHttpFor(c, now), calls) : makeLiveHttp(calls);
+  const t0 = Date.now();
+  const snap = await runConnector(c, cfg, http, now);
+  runs.set(c.id, { service: c.id, at: now, ms: Date.now() - t0, ok: snap.ok, error: snap.error, errorKind: snap.errorKind, demo: DEMO, calls });
+  return snap;
+}
+
+/** The latest run of a connector, or undefined before its first refresh. */
+export function lastRun(id: ServiceId): RunRecord | undefined {
+  return runs.get(id);
+}
 
 export function configFor(id: ServiceId) {
   return DEMO ? DEMO_CONFIG[id] ?? BY_ID[id]?.demo?.config : getConfig(id);
@@ -104,7 +166,7 @@ async function snapshot(c: Connector, force: boolean): Promise<ServiceSnapshot |
   let p = inflight.get(c.id);
   if (!p) {
     const now = Date.now();
-    p = runConnector(c, cfg, DEMO ? demoHttpFor(c, now) : liveHttp, now).finally(() => inflight.delete(c.id));
+    p = runRecorded(c, cfg, now).finally(() => inflight.delete(c.id));
     inflight.set(c.id, p);
   }
   const snap = await p;
@@ -116,6 +178,11 @@ export function invalidate(id: ServiceId) {
   cache.delete(id);
 }
 
+/** Fetches one tool again now, skipping the cache. */
+export async function refreshOne(c: Connector): Promise<ServiceSnapshot | null> {
+  return snapshot(c, true);
+}
+
 const ONGOING: ReadonlySet<ItemKind> = new Set<ItemKind>([
   "datadog.monitor-alert",
   "datadog.monitor-warn",
@@ -124,6 +191,11 @@ const ONGOING: ReadonlySet<ItemKind> = new Set<ItemKind>([
   "pagerduty.incident",
   "supabase.unhealthy",
   "render.suspended",
+  "runpod.unhealthy",
+  "runpod.backlog",
+  "runpod.low-balance",
+  "huggingface.endpoint-failed",
+  "huggingface.endpoint-stuck",
 ]);
 
 const RANK: Record<Tone, number> = { bad: 0, warn: 1, info: 2, ok: 3, neutral: 4 };
@@ -145,7 +217,7 @@ export async function board(force = false): Promise<BoardData> {
 }
 
 /** What demo mode shows before anyone customises it: the five originals plus a few of the newer tools. */
-export const DEMO_STACK: ServiceId[] = ["github", "vercel", "sentry", "datadog", "pagerduty", "betterstack", "linear", "stripe", "posthog", "supabase"];
+export const DEMO_STACK: ServiceId[] = ["github", "vercel", "sentry", "datadog", "pagerduty", "betterstack", "linear", "stripe", "posthog", "supabase", "replicate", "runpod"];
 
 /** The tools on the board, in order: the saved choice, else every connected tool in catalogue order. */
 export function stackOf(prefs: Prefs, connected: ServiceId[]): ServiceId[] {

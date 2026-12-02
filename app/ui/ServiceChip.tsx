@@ -32,6 +32,16 @@ function Mark({ id, size }: { id: ServiceId; size: number }) {
       </svg>
     );
   }
+  if (!d) {
+    // No logo in Simple Icons: the tool's initial, in its brand colour.
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+        <text x="12" y="18.5" textAnchor="middle" fontSize="19" fontWeight="800" fontFamily="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" fill="currentColor">
+          {(TOOL[id]?.name ?? id).charAt(0)}
+        </text>
+      </svg>
+    );
+  }
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
       <path d={d} fill="currentColor" />

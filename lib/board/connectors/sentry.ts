@@ -1,7 +1,22 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { sentryImpact } from "../impact";
+import { arr, either, expectShape, obj, opt } from "../shape";
 import type { Connector, FetchResult, ItemKind, Reading } from "../types";
 import { DAY, HOUR, baseUrl, fmtCompact, fmtInt, seg } from "../util";
+
+/** The fields of an issue Seamwell reads. */
+const ISSUES = arr(
+  obj({
+    id: either("string", "number"),
+    title: "string",
+    firstSeen: "date",
+    lastSeen: "date",
+    count: opt("numeric"),
+    userCount: opt("numeric"),
+    substatus: opt("string"),
+    level: opt("string"),
+  }),
+);
 
 export const sentry: Connector = {
   id: "sentry",
@@ -25,9 +40,14 @@ export const sentry: Connector = {
   async fetch(cfg, http, now): Promise<FetchResult> {
     const host = baseUrl(cfg.host, "https://sentry.io");
     const q = new URLSearchParams({ query: "is:unresolved", statsPeriod: "24h", limit: "100" });
-    const issues: any[] = await http(`${host}/api/0/projects/${seg(cfg.org)}/${seg(cfg.project)}/issues/?${q}`, {
-      headers: { Authorization: `Bearer ${cfg.token}` },
-    });
+    const issues: any[] = expectShape(
+      "Sentry",
+      "issues list",
+      await http(`${host}/api/0/projects/${seg(cfg.org)}/${seg(cfg.project)}/issues/?${q}`, {
+        headers: { Authorization: `Bearer ${cfg.token}` },
+      }),
+      ISSUES,
+    );
 
     // Hourly event counts for the last 24h, summed across issues, when Sentry includes stats.
     const hourly = new Array(24).fill(0);

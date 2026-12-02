@@ -1,10 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { paymentsImpact } from "../impact";
+import { arr, expectShape, obj, opt } from "../shape";
 import type { Connector, FetchResult, Http, Reading } from "../types";
 import { DAY, dayIndex, fmtInt, fmtMoney } from "../util";
 
 const API = "https://api.stripe.com/v1";
 const MAX_PAGES = 10;
+
+const PAGE = obj({ data: arr("any"), has_more: "boolean" });
+const CHARGES = arr(obj({ id: "string", status: "string", amount: "number", created: "number", currency: "string", amount_refunded: opt("number") }));
+const SUBSCRIPTIONS = arr(obj({ items: opt(obj({ data: arr(obj({ quantity: opt("number") })) })) }));
 
 async function listAll(http: Http, path: string, params: Record<string, string>, key: string): Promise<{ data: any[]; truncated: boolean }> {
   const data: any[] = [];
@@ -12,7 +17,7 @@ async function listAll(http: Http, path: string, params: Record<string, string>,
   for (let page = 0; page < MAX_PAGES; page++) {
     const q = new URLSearchParams({ ...params, limit: "100" });
     if (after) q.set("starting_after", after);
-    const res = await http(`${API}${path}?${q}`, { headers: { Authorization: `Bearer ${key}` } });
+    const res = expectShape("Stripe", `${path.slice(1)} list`, await http(`${API}${path}?${q}`, { headers: { Authorization: `Bearer ${key}` } }), PAGE);
     data.push(...res.data);
     if (!res.has_more || !res.data.length) return { data, truncated: false };
     after = res.data[res.data.length - 1].id;
@@ -51,6 +56,8 @@ export const stripe: Connector = {
       listAll(http, "/subscriptions", { status: "active" }, cfg.key),
       listAll(http, "/charges", { "created[gte]": String(since7) }, cfg.key),
     ]);
+    expectShape("Stripe", "subscriptions list", subs.data, SUBSCRIPTIONS);
+    expectShape("Stripe", "charges list", charges.data, CHARGES);
 
     // MRR per currency; show the largest.
     const mrr = new Map<string, number>();

@@ -1,9 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { deployImpact } from "../impact";
+import { arr, expectShape, obj, opt } from "../shape";
 import type { Connector, FetchResult, Reading, Tone } from "../types";
 import { DAY, ago, dailyBuckets, fmtInt } from "../util";
 
 const API = "https://api.vercel.com";
+
+const DEPLOYMENTS = obj({
+  deployments: arr(obj({ uid: "string", created: "number", url: "string", target: opt("string"), state: opt("string"), readyState: opt("string") })),
+});
 
 const STATE: Record<string, { label: string; tone: Tone }> = {
   READY: { label: "Ready", tone: "ok" },
@@ -37,7 +42,12 @@ export const vercel: Connector = {
   async fetch(cfg, http, now): Promise<FetchResult> {
     const q = new URLSearchParams({ projectId: cfg.project, limit: "100", since: String(now - 7 * DAY) });
     if (cfg.team) q.set("teamId", cfg.team);
-    const res = await http(`${API}/v6/deployments?${q}`, { headers: { Authorization: `Bearer ${cfg.token}` } });
+    const res = expectShape(
+      "Vercel",
+      "deployments list",
+      await http(`${API}/v6/deployments?${q}`, { headers: { Authorization: `Bearer ${cfg.token}` } }),
+      DEPLOYMENTS,
+    );
     const deps: any[] = (res.deployments ?? []).sort((a: any, b: any) => b.created - a.created);
 
     const prod = deps.find((d) => d.target === "production");

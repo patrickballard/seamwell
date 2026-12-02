@@ -1,9 +1,27 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { WEIGHT, ciImpact } from "../impact";
+import { arr, expectShape, obj, opt } from "../shape";
 import type { Connector, FetchResult, Reading } from "../types";
 import { DAY, dailyBuckets, fmtInt, plural, seg } from "../util";
 
 const API = "https://api.github.com";
+
+const REPO = obj({ default_branch: "string", html_url: "string" });
+const PULLS = arr(obj({ number: "number", title: "string", created_at: "date", html_url: "string", draft: opt("boolean") }));
+const RUNS = obj({
+  total_count: opt("number"),
+  workflow_runs: arr(
+    obj({
+      id: "number",
+      name: "string",
+      head_branch: opt("string"),
+      status: "string",
+      conclusion: opt("string"),
+      created_at: "date",
+      html_url: "string",
+    }),
+  ),
+});
 
 export const ciSignal = (branch: string, workflow: string) => `github:ci:${branch}:${workflow}`;
 
@@ -36,9 +54,11 @@ export const github: Connector = {
     if (cfg.token) headers.Authorization = `Bearer ${cfg.token}`;
 
     const [repo, pulls, runsRes] = await Promise.all([
-      http(base, { headers }),
-      http(`${base}/pulls?state=open&per_page=100`, { headers }),
-      http(`${base}/actions/runs?per_page=100&created=>=${new Date(now - 7 * DAY).toISOString().slice(0, 10)}`, { headers }),
+      http(base, { headers }).then((r) => expectShape("GitHub", "repository", r, REPO)),
+      http(`${base}/pulls?state=open&per_page=100`, { headers }).then((r) => expectShape("GitHub", "pull requests list", r, PULLS)),
+      http(`${base}/actions/runs?per_page=100&created=>=${new Date(now - 7 * DAY).toISOString().slice(0, 10)}`, { headers }).then((r) =>
+        expectShape("GitHub", "workflow runs list", r, RUNS),
+      ),
     ]);
     const runs: any[] = runsRes.workflow_runs ?? [];
     // Busy repos have more runs than one page holds; the API still reports the true total.

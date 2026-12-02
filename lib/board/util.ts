@@ -1,4 +1,5 @@
-import type { Http } from "./types";
+import { outline } from "./shape";
+import type { CallRecord, Http } from "./types";
 
 export const DAY = 86_400_000;
 export const HOUR = 3_600_000;
@@ -13,15 +14,96 @@ export class HttpError extends Error {
   }
 }
 
-/** Real network client. Error messages never include request headers, so tokens can't leak into the UI. */
-export const liveHttp: Http = async (url, init = {}) => {
-  const res = await fetch(url, {
-    method: init.method ?? "GET",
-    headers: init.headers,
-    body: init.body,
-    signal: AbortSignal.timeout(15_000),
-    cache: "no-store",
-  });
+const SECRET_PARAM = /key|token|secret|password|auth|sig|session/i;
+
+/** The URL with token-like query parameters replaced, so it's safe to show and to paste into an issue. */
+export function redactUrl(url: string) {
+  try {
+    const u = new URL(url);
+    for (const k of [...u.searchParams.keys()]) if (SECRET_PARAM.test(k)) u.searchParams.set(k, "REDACTED");
+    u.username = "";
+    u.password = "";
+    return u.toString();
+  } catch {
+    return "(unparseable URL)";
+  }
+}
+
+function rateOf(h: Headers): CallRecord["rate"] {
+  const get = (...names: string[]) => names.map((n) => h.get(n)).find((v) => v !== null && v !== "");
+  const remaining = Number(get("x-ratelimit-remaining", "ratelimit-remaining", "x-rate-limit-remaining"));
+  if (!Number.isFinite(remaining)) return undefined;
+  const limit = Number(get("x-ratelimit-limit", "ratelimit-limit", "x-rate-limit-limit"));
+  const reset = Number(get("x-ratelimit-reset", "x-rate-limit-reset"));
+  return { remaining, limit: Number.isFinite(limit) ? limit : undefined, reset: Number.isFinite(reset) && reset > 1e9 ? reset * 1000 : undefined };
+}
+
+const PREVIEW = 4_000;
+
+/**
+ * Real network client. Error messages never include request headers, so tokens can't leak into the UI.
+ * With `calls`, records each request for Inspect.
+ */
+export function makeLiveHttp(calls?: CallRecord[]): Http {
+  return async (url, init = {}) => {
+    const t0 = Date.now();
+    const rec: CallRecord = { method: init.method ?? "GET", url: redactUrl(url), ms: 0, ok: false };
+    calls?.push(rec);
+    try {
+      const res = await fetch(url, {
+        method: init.method ?? "GET",
+        headers: init.headers,
+        body: init.body,
+        signal: AbortSignal.timeout(15_000),
+        cache: "no-store",
+      });
+      rec.status = res.status;
+      rec.rate = rateOf(res.headers);
+      const out = await handle(url, init, res);
+      rec.ok = true;
+      if (calls) {
+        rec.outline = outline(out.json);
+        rec.bytes = out.text.length;
+        rec.preview = out.text.slice(0, PREVIEW);
+      }
+      return out.json;
+    } catch (e) {
+      rec.error = e instanceof Error ? (e.name === "TimeoutError" ? `${new URL(url).host} didn't answer within 15 seconds.` : e.message) : String(e);
+      throw e;
+    } finally {
+      rec.ms = Date.now() - t0;
+    }
+  };
+}
+
+/** Records requests made through another client (demo data, tests) the same way. */
+export function traceHttp(http: Http, calls: CallRecord[]): Http {
+  return async (url, init = {}) => {
+    const t0 = Date.now();
+    const rec: CallRecord = { method: init.method ?? "GET", url: redactUrl(url), ms: 0, ok: false };
+    calls.push(rec);
+    try {
+      const out = await http(url, init);
+      rec.ok = true;
+      rec.status = 200;
+      rec.outline = outline(out);
+      const text = JSON.stringify(out) ?? "";
+      rec.bytes = text.length;
+      rec.preview = text.slice(0, PREVIEW);
+      return out;
+    } catch (e) {
+      rec.error = e instanceof Error ? e.message : String(e);
+      if (e instanceof HttpError) rec.status = e.status;
+      throw e;
+    } finally {
+      rec.ms = Date.now() - t0;
+    }
+  };
+}
+
+export const liveHttp: Http = makeLiveHttp();
+
+async function handle(url: string, init: { headers?: Record<string, string> }, res: Response): Promise<{ json: unknown; text: string }> {
   if (!res.ok) {
     const host = new URL(url).host;
     // GitHub answers 403 (not 429) when its rate limit is used up, which isn't a token problem.
@@ -42,8 +124,13 @@ export const liveHttp: Http = async (url, init = {}) => {
     } catch {}
     throw new HttpError(res.status, `${host} returned ${res.status}. ${detail}`.trim());
   }
-  return res.json();
-};
+  const text = await res.text();
+  try {
+    return { json: text ? JSON.parse(text) : null, text };
+  } catch {
+    throw new HttpError(res.status, `${new URL(url).host} sent a response that isn't JSON. It may be down or behind a login page.`);
+  }
+}
 
 /** Index of the UTC day `t` falls in, within the last `days` days ending today (today = days - 1). -1 if outside. */
 export function dayIndex(t: number, now: number, days: number): number {

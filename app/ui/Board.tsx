@@ -318,10 +318,11 @@ function ToolCard({
         (s.ok ? (
           <div className="tool-metrics">{metrics.length ? metrics.map((m) => <MetricCell key={m.id} m={m} />) : <p className="muted">All of this tool&apos;s numbers are hidden. Customize to bring them back.</p>}</div>
         ) : (
-          <div className="tool-error">
+          <div className={`tool-error ${s.errorKind ?? ""}`}>
+            {s.errorKind === "drift" && <b>The API&apos;s response changed</b>}
             <span>{s.error}</span>
             <button className="btn sm" onClick={onConnect}>
-              Check connection
+              {s.errorKind === "drift" ? "Inspect" : s.errorKind === "auth" ? "Update token" : "Check connection"}
             </button>
           </div>
         ))}
