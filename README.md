@@ -31,20 +31,20 @@ You need Node.js 20.9 or newer, git, and [Claude Code](https://claude.com/claude
 
 ## What it does
 
-**One incident, not twelve alerts.** Problems from different tools that start together, or point at the same commit, become one story with a suspect commit. The inbox ranks everything else on one scale, roughly "dollars at risk", so a Sentry error and a Stripe spike can be compared.
+**One incident, not twelve alerts.** Problems from different tools that start together, or point at the same commit, become one story with a suspect commit and a timeline. The inbox ranks everything else on one scale, roughly "dollars at risk", so a Sentry error and a Stripe spike can be compared. Each problem says how likely it is to be fixable in code, and whether you've fixed something like it before.
 
-**Fix with agent.** Seamwell builds the context an engineer would gather first: the stack trace, the failing CI step, the build log, the suspect commit's diff. Anything copied from a service is fenced as untrusted data so it can't steer the agent. Serious problems get this drafted in the background, so it's ready when you look.
+**Fix with agent.** Seamwell builds the context an engineer would gather first: the stack trace, the failing CI step, the build log, the suspect commit's diff. Anything copied from a service is fenced as untrusted data so it can't steer the agent. Serious problems get this drafted in the background, so it's ready when you look. If the suspect is a deploy, Seamwell also shows how to roll it back, and never runs it for you.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/approval-dark.png">
   <img alt="A fix thread: the agent reads the code, edits it, writes a test, and waits for approval to run npm test" src="docs/images/approval-light.png">
 </picture>
 
-**You stay in charge.** Each fix runs in its own git worktree and branch, so agents never touch your checkout. In **Ask me** mode, edits go through and every command waits for you. **Open pull request** pushes the branch and opens the PR when you say so. Seamwell never merges, force-pushes or deploys.
+**You stay in charge.** Each fix runs in its own git worktree and branch, so agents never touch your checkout. In **Ask me** mode, edits go through and every command waits for you. **Open pull request** pushes the branch and opens the PR when you say so. Every turn is checkpointed, so you can put the files back to before any message. Pick the model and effort, start in **Plan first**, attach screenshots, queue follow-ups, and set a spend cap per thread. Seamwell merges only when you click Merge and confirm, and never force-pushes or deploys.
 
-**Did it work?** After the fix merges, Seamwell watches the signal it came from: no new Sentry events after the deploy, the next CI run green, the monitor back up, payments back to normal. If it comes back, the thread reopens with the new evidence.
+**Did it work?** After the fix merges, Seamwell watches the signal it came from: no new Sentry events after the deploy, the next CI run green, the monitor back up, payments back to normal. If it comes back, the thread reopens with the new evidence. **Watch PR** can send failing checks and review comments to the agent while you're away, and **Write postmortem** drafts the write-up once it's fixed.
 
-**Your stack, your board.** Pick the tools you use, drag them into the order you work, hide the numbers you don't care about, and choose an accent colour.
+**Your stack, your board.** Pick the tools you use, drag them into the order you work, hide the numbers you don't care about, and choose an accent colour. ⌘K searches every thread and action, every main action has a shortcut, the Usage page shows what your agents cost, and Slack or a webhook can tell you when something needs you.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/customize-dark.png">
@@ -76,12 +76,15 @@ Seamwell is early. What's been checked, and what hasn't:
 - **Tested end to end** with Claude Code: threads, approvals, follow-ups, diffs, archive, and fixing the demo bug with the real agent.
 - **Connectors** are tested against fixtures shaped like each API's documented responses, and marked **Beta** until they pass the nightly [live checks](docs/live-checks.md) against a real account. If a connector's numbers differ from the tool's own dashboard, open Connections, use **Inspect**, and [open an issue](https://github.com/patrickballard/seamwell/issues) with the copied report. It holds the response structure only, no values.
 - **Codex** follows the documented `codex exec --json` format but hasn't been run yet.
-- **Pull requests** have been tested against local remotes, not github.com.
+- **Pull requests**, merging, review comments and Watch PR have been tested against local remotes and a stand-in for the GitHub CLI, not github.com.
+- **Newer agent options** (images, mid-turn messages, `--effort`, `--max-budget-usd` and `--fork-session`) follow Claude Code's documentation and `claude --help`, and are tested against a scripted stand-in. They haven't run on a real Claude Code turn yet.
+- **Slack notifications** have been tested against a local receiver, not Slack itself.
 - macOS and Linux. Windows isn't tested.
 
 ## Learn more
 
-- [How it works](docs/how-it-works.md): threads, worktree setup, the board, the context pack, approvals, pull requests, ranking and fix verification.
+- [How it works](docs/how-it-works.md): threads, models and plans, worktree setup, the board, the context pack, approvals, pull requests, checkpoints and merging, ranking, fix verification, postmortems, shortcuts and notifications.
+- [Market research](docs/research.md): how Seamwell compares with T3 Code, Claude Code desktop, Codex, Cursor and the AI SRE tools.
 - [Tools](docs/tools.md): every connector and the token it needs.
 - [Live checks](docs/live-checks.md): how connectors are tested against real accounts every night.
 - [Developing Seamwell](docs/development.md): running from source, tests, layout, settings. Contributions welcome; start with [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -1,14 +1,60 @@
 # Seamwell: market research
 
-December 2026. Compiled from vendor docs, changelogs, READMEs and reviews (sources at the end). Prices and dates come from those sources and change often; check them before quoting.
+Refreshed 2 December 2026 from vendor docs, changelogs, READMEs and source code (sources at the end). Prices and dates change often; check them before quoting.
 
 ## The short version
 
-- **The thread UI is now a commodity.** Claude Code desktop, the Codex app, Cursor 3, T3 Code, Paradev and Vibe Kanban all run agents in worktrees, stream their work and show diffs. Several standalone products have already gone: Conductor joined Meta (Nov 2026) and is winding down, Crystal was discontinued (Feb 2026), and Vibe Kanban says it's sunsetting. Don't compete on the thread view. Make it good enough and move on.
-- **Ops-to-fix agents are all locked to one vendor.** Sentry Seer, Vercel Agent, Cursor Bugbot, Datadog's agent and Cloudflare Issues each see only their own data, run in the vendor's cloud, and are moving to usage-based billing that users complain about.
-- **Seamwell's moat is the join.** It connects deploys, CI, errors, failed payments and product-event drops to one suspect commit, then hands that evidence to an agent the user already pays for, running locally behind an approval gate. No competitor I found links revenue or analytics signals to a commit.
+- **The thread UI is a commodity, and T3 Code sets the bar.** It's MIT-licensed, has about 86k stars, ships about twice a week (360 contributors on one release), and supports a dozen agents through their SDKs and ACP. Claude Code desktop, the Codex app and Cursor 3 cover the same ground. Seamwell should match the table stakes and not try to out-build T3 Code on the thread view.
+- **None of the agent GUIs read production.** T3 Code has no Sentry, deploy or monitoring integration at all. The one exception is new: **Cursor Rollouts** (September 2026) posts a monitoring plan on a PR and reports deploy health per environment. That's the closest anyone has come to Seamwell's idea, and worth watching.
+- **The ops-to-fix agents are each locked to one vendor and one cloud.** Sentry Seer, Datadog Bits, Vercel Agent, PagerDuty, incident.io, Rootly and Cleric each see their own data, run in their cloud, and charge per run. Seer moves to usage credits on 8 December 2026.
+- **Seamwell's moat is still the join,** plus running locally with the user's own agent. No product correlates failed payments or analytics drops with a Sentry error and a deploy, and none verify a fix against business metrics afterwards.
+- **Prompt injection through telemetry is now a public attack.** The June 2026 "Agentjacking" disclosure planted commands in Sentry events that coding agents then ran. Seamwell's fenced context packs and Ask me approvals are a real selling point.
 
-## Competitors
+## Table stakes, and where Seamwell stands
+
+Features at least three agent GUIs have (T3 Code, Claude Code desktop, Codex app, Cursor 3, Paradev, Conductor, Emdash):
+
+| Feature | Seamwell |
+| --- | --- |
+| Worktree per thread, env copying, setup script | Done |
+| Diff with line comments sent to the agent | Done |
+| Open a PR, follow CI, fix failing checks | Done |
+| Address review comments, merge or auto-merge, watch a PR | Done |
+| Per-turn checkpoints and restore | Done |
+| Fork a thread | Done |
+| Model and effort picker | Done |
+| Plan mode | Done |
+| Image attachments | Done |
+| Queued follow-ups | Done |
+| Command palette, thread search, full keyboard shortcuts | Done |
+| Usage and cost view | Done |
+| OS notifications | Done |
+| Slack or webhook notifications | Done |
+| Integrated terminal and browser preview | Not yet. Needs a native PTY, which the npm package avoids |
+| Remote and mobile control | Not yet |
+| Scheduled tasks and automations | Partly: the inbox drafts fixes for serious problems automatically |
+| Desktop app (Electron or Tauri) | Not yet |
+| Many agents through ACP | Not yet. Claude Code and Codex only |
+
+Features at least two ops-to-fix products have:
+
+| Feature | Seen in | Seamwell |
+| --- | --- | --- |
+| Actionability or fixability score | Seer, incident.io, Rootly, Traversal | Done |
+| Similar past incidents | Datadog, PagerDuty, incident.io, Rootly, Cleric | Done |
+| Hypotheses with evidence before fixing | Datadog, incident.io, Rootly, Traversal | Done, in the agent's instructions |
+| Fix verification after deploy | Datadog, Cleric | Done, across services |
+| PR iteration on CI and review comments | Seer, Datadog Bits Code | Done |
+| Slack alerts | Almost all | Done |
+| Postmortem draft from a timeline | Rootly, PagerDuty | Done |
+| Incident timeline | incident.io, Rootly | Done |
+| Rollback suggestion | Datadog, Resolve | Done, suggested and never run |
+| Cost per run and spend caps | Seer, Resolve, Vercel | Done |
+| Runbook ingestion | PagerDuty, Datadog | Not yet |
+
+## Competitors (November 2026)
+
+Since this round: Cursor is now part of SpaceX and branded Grok Build, Superset was renamed Paradev, and T3 Code grew to about a dozen agents.
 
 ### Agent GUIs
 
@@ -33,7 +79,9 @@ December 2026. Compiled from vendor docs, changelogs, READMEs and reviews (sourc
 | Devin | Sentry webhooks or a daily batch of errors | A black box. You wire up the Sentry bridge yourself |
 | Datadog, Rollbar, Cloudflare Issues | Telemetry to a PR or an agent hand-off | Each tied to one vendor's data |
 
-## What Seamwell needs, ranked
+## What Seamwell needs, ranked (November 2026)
+
+The earlier ranking, kept for history. The tables at the top have the current status.
 
 | # | Feature | Why | Size | Status |
 |---|---|---|---|---|
@@ -68,6 +116,18 @@ December 2026. Compiled from vendor docs, changelogs, READMEs and reviews (sourc
 "Your production signals, joined up and handed to the agent you already pay for. Running on your machine, with nothing executed until you approve it." Lead with the inbox and the context pack, not the thread view.
 
 ## Sources
+
+Refresh, December 2026:
+T3 Code: https://github.com/pingdotgg/t3code (README, docs/user, releases v0.0.42–v0.1.13) · https://news.ycombinator.com/item?id=50636552
+Claude Code desktop: https://code.claude.com/docs/en/desktop · https://code.claude.com/docs/en/desktop-scheduled-tasks
+Codex: https://learn.chatgpt.com/docs · https://openai.com/index/codex-for-almost-everything
+Cursor: https://cursor.com/changelog
+Paradev, Conductor, Emdash: https://github.com/superset-sh/superset · https://conductor.build/changelog · https://github.com/generalaction/emdash
+Ops agents: https://docs.sentry.io/product/ai-in-sentry/seer/autofix · https://docs.sentry.io/pricing · https://vercel.com/docs/agent/investigation · https://docs.datadoghq.com/bits_ai/bits_ai_sre/remediate_issues · https://docs.pagerduty.com/ai-automation/advance/sre-agent · https://incident.io/ai · https://rootly.com/agents · https://cleric.ai/pricing · https://resolve.ai/pricing · https://www.traversal.com/
+Open-source neighbours: https://github.com/superloglabs/responder-oss · https://github.com/Tracer-Cloud/opensre · https://github.com/Blazity/issue-triage-agent
+Agentjacking: https://thenextweb.com/news/agentjacking-ai-coding-agents-sentry
+
+Earlier round:
 
 Claude Code desktop: https://code.claude.com/docs/en/desktop · https://claude.com/blog/claude-code-desktop-redesign · https://code.claude.com/docs/en/claude-code-on-the-web
 Codex: https://openai.com/index/introducing-the-codex-app/ · https://developers.openai.com/codex/pricing · https://wetheflywheel.com/en/guides/codex-desktop-app-review/ · https://community.openai.com/t/the-new-codex-app-ui-redesign-is-insanely-laggy/1401335 · https://every.to/vibe-check/codex-vibe-check
