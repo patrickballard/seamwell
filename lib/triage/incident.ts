@@ -32,7 +32,10 @@ const urgent = (i: InboxItem) => i.tone === "bad" || i.tone === "warn";
  * it; anything serious within three hours of it, or sharing its commit, joins it, along with the
  * production deploy that shipped just before. Shown only when at least two tools agree.
  */
-export function findIncident(inbox: InboxItem[]): Incident | null {
+export function findIncident(all_: InboxItem[]): Incident | null {
+  // A problem whose fix Seamwell has confirmed isn't part of a live incident, even while its old
+  // events still make it look busy.
+  const inbox = all_.filter((i) => i.fix?.state !== "fixed");
   const top = inbox.find((i) => i.tone === "bad");
   if (!top) return null;
   const shas = new Set(inbox.filter((i) => urgent(i) && Math.abs(i.at - top.at) <= WINDOW).flatMap((i) => (i.refs?.sha ? [i.refs.sha] : [])));

@@ -282,3 +282,37 @@ test("Stripe: tiered prices, volume and graduated, fetched on their own", async 
   const d = await runConnector(byId.stripe, { key: "rk_test_x" }, denied, NOW);
   assert.match(metric(d, "mrr").sub!, /tiered prices not included/);
 });
+
+test("Sentry: an error firing now is red and ranks like an outage, even for one user", async () => {
+  const hour = (h: number) => Math.floor((NOW - h * HOUR) / 1000);
+  const issue = (id: string, recentEvents: number, users: number) => ({
+    id, shortId: `S-${id}`, title: `Error ${id}`, culprit: "POST /api/checkout", level: "error", status: "unresolved", substatus: "new",
+    count: String(recentEvents + 2), userCount: users, firstSeen: new Date(NOW - 3 * HOUR).toISOString(), lastSeen: new Date(NOW - 60_000).toISOString(),
+    permalink: "#", stats: { "24h": [[hour(5), 2], [hour(1), 0], [hour(0), recentEvents]] },
+  });
+  const s = await runConnector(byId.sentry, { org: "o", project: "p", token: "t" }, async () => [issue("1", 18, 1), issue("2", 4, 1), issue("3", 40, 60)], NOW);
+  const by = (id: string) => s.items.find((i) => i.id === `se-${id}`)!;
+  assert.equal(by("1").tone, "bad");
+  assert.equal(by("1").impact!.reason, "18 events in the last 2 hours");
+  assert.equal(by("1").impact!.score, 300, "ranks like a broken production deploy");
+  assert.equal(by("2").tone, "warn", "a few events stay amber");
+  assert.equal(by("2").impact!.reason, "1 user");
+  assert.equal(by("3").impact!.reason, "60 users", "many users already says it best");
+});
+
+test("Sentry: uses the organization issues endpoint, and copes with missing titles and times", async () => {
+  const urls: string[] = [];
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const http = async (url: string) => {
+    urls.push(url);
+    return [
+      { id: "1", shortId: "S-1", title: null, level: "error", substatus: "new", count: "3", userCount: 1, firstSeen: iso(NOW - HOUR), lastSeen: null, permalink: "#" },
+      { id: "2", shortId: "S-2", title: "No times at all", level: "error", substatus: "new", count: "1", userCount: 1, firstSeen: null, lastSeen: null, permalink: "#" },
+    ];
+  };
+  const s = await runConnector(byId.sentry, { org: "acme", project: "web", token: "t" }, http, NOW);
+  assert.equal(s.ok, true, s.error);
+  assert.match(urls[0], /\/api\/0\/organizations\/acme\/issues\/\?project=web&query=is%3Aunresolved&statsPeriod=14d&groupStatsPeriod=24h/);
+  assert.deepEqual(s.items.map((i) => i.title), ["New: Untitled issue"], "an issue with no times is left out");
+  assert.equal(s.items[0].at, NOW - HOUR);
+});

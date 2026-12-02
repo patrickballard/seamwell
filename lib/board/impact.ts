@@ -32,10 +32,22 @@ export const WEIGHT = {
   pastDue: 10,
 } as const;
 
-/** Sentry: users affected first, event volume as a tie-breaker (capped so a noisy loop can't dominate). */
-export function sentryImpact(users: number, events: number): Impact {
-  const score = users * WEIGHT.user + Math.min(events, 1000) * WEIGHT.event;
-  return { score, reason: users ? plural(users, "user") : plural(events, "event"), users, events };
+/** Events in the last two hours that make an error an active outage, whoever it hits. */
+export const SENTRY_BURST = 10;
+
+/**
+ * Sentry: users affected first, event volume as a tie-breaker (capped so a noisy loop can't dominate).
+ * An error firing now (`recent`, events in the last two hours, at least SENTRY_BURST) ranks at least
+ * like a broken production deploy: at a small startup an outage can hit one or two users, and
+ * Sentry only counts the ones it can tell apart.
+ */
+export function sentryImpact(users: number, events: number, recent = 0): Impact {
+  const base = users * WEIGHT.user + Math.min(events, 1000) * WEIGHT.event;
+  // Only when the burst is what lifts it: an error already hitting many users says so instead.
+  if (recent >= SENTRY_BURST && base < WEIGHT.prodDeploy) {
+    return { score: WEIGHT.prodDeploy, reason: `${plural(recent, "event")} in the last 2 hours`, users, events };
+  }
+  return { score: base, reason: users ? plural(users, "user") : plural(events, "event"), users, events };
 }
 
 /** Stripe: how much money the failed charges were for, plus a little per failure. */

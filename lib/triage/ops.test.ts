@@ -468,3 +468,14 @@ test("Previous fix: the summary and the files changed on the thread's branch, re
   assert.equal(await changedFiles({ ...t, branch: "sw/gone" }), undefined, "a deleted branch has no diff stat");
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("Incident: a problem whose fix is confirmed isn't a live incident", () => {
+  const at = Date.parse("2026-12-02T13:00:00Z");
+  const deploy: InboxItem = { id: "vc", service: "vercel", tone: "info", title: "Production deploy is live", detail: "Read tax rate · 1ee30f7", at: at - 60_000, kind: "vercel.live", refs: { sha: "1ee30f7" } };
+  const error: InboxItem = { id: "se-2", service: "sentry", tone: "bad", title: "New: TypeError", at, kind: "sentry.new" };
+  assert.ok(findIncident([error, deploy]), "while it's happening it's an incident");
+  const fixed: InboxItem = { ...error, fix: { threadId: "t", title: "Fix", state: "fixed" } as InboxItem["fix"] };
+  assert.equal(findIncident([fixed, deploy]), null, "once the fix is confirmed it isn't");
+  const watching: InboxItem = { ...error, fix: { threadId: "t", title: "Fix", state: "watching" } as InboxItem["fix"] };
+  assert.ok(findIncident([watching, deploy]), "a fix still being checked keeps it on the card");
+});

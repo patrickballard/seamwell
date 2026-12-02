@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { sentryImpact } from "../impact";
+import { SENTRY_BURST, sentryImpact } from "../impact";
 import { arr, either, expectShape, obj, opt } from "../shape";
 import type { CodeRef, Connector, FetchResult, ItemKind, Reading } from "../types";
 import { DAY, HOUR, baseUrl, fmtCompact, fmtInt, plural, seg } from "../util";
@@ -8,9 +8,10 @@ import { DAY, HOUR, baseUrl, fmtCompact, fmtInt, plural, seg } from "../util";
 const ISSUES = arr(
   obj({
     id: either("string", "number"),
-    title: "string",
-    firstSeen: "date",
-    lastSeen: "date",
+    // The organization issues endpoint may leave these out or null (Sentry's API description).
+    title: opt("string"),
+    firstSeen: opt("date"),
+    lastSeen: opt("date"),
     count: opt("numeric"),
     userCount: opt("numeric"),
     substatus: opt("string"),
@@ -66,15 +67,22 @@ export const sentry: Connector = {
 
   async fetch(cfg, http, now): Promise<FetchResult> {
     const host = baseUrl(cfg.host, "https://sentry.io");
-    const q = new URLSearchParams({ query: "is:unresolved", statsPeriod: "24h", limit: "100" });
-    const issues: any[] = expectShape(
+    // The organization issues endpoint, filtered to the project: the per-project one is deprecated.
+    // There, statsPeriod is the time window (issues seen in the last 14 days) and groupStatsPeriod
+    // asks for the hourly counts of the last day.
+    const q = new URLSearchParams({ project: cfg.project, query: "is:unresolved", statsPeriod: "14d", groupStatsPeriod: "24h", sort: "date", limit: "100" });
+    const listed: any[] = expectShape(
       "Sentry",
       "issues list",
-      await http(`${host}/api/0/projects/${seg(cfg.org)}/${seg(cfg.project)}/issues/?${q}`, {
+      await http(`${host}/api/0/organizations/${seg(cfg.org)}/issues/?${q}`, {
         headers: { Authorization: `Bearer ${cfg.token}` },
       }),
       ISSUES,
     );
+    // An issue with no event times can't be placed on the board; a missing title gets a stand-in.
+    const issues = listed
+      .filter((i) => i.lastSeen || i.firstSeen)
+      .map((i) => ({ ...i, title: i.title || "Untitled issue", lastSeen: i.lastSeen ?? i.firstSeen, firstSeen: i.firstSeen ?? i.lastSeen }));
 
     // Hourly event counts for the last 24h, summed across issues, when Sentry includes stats.
     const hourly = new Array(24).fill(0);
@@ -91,6 +99,10 @@ export const sentry: Connector = {
     const events24h = hourly.reduce((a, b) => a + b, 0);
 
     const isNew = (i: any) => i.substatus === "new" || now - Date.parse(i.firstSeen) < DAY;
+    /** Events in the hourly buckets that started in the last two hours. */
+    const recent = (i: any) =>
+      ((i.stats?.["24h"] ?? []) as [number, number][]).reduce((n, [ts, c]) => (now - ts * 1000 < 2 * HOUR ? n + (Number(c) || 0) : n), 0);
+    const firing = (i: any) => recent(i) >= SENTRY_BURST;
     const isRegressed = (i: any) => i.substatus === "regressed";
     const isEscalating = (i: any) => i.substatus === "escalating";
     const newCount = issues.filter(isNew).length;
@@ -143,7 +155,7 @@ export const sentry: Connector = {
               : "sentry.new";
         return {
           id: `se-${i.id}`,
-          tone: isRegressed(i) || isEscalating(i) || i.level === "fatal" ? "bad" : "warn",
+          tone: isRegressed(i) || isEscalating(i) || i.level === "fatal" || firing(i) ? "bad" : "warn",
           title: `${kind}: ${i.title}`,
           detail: `${i.shortId}${i.culprit ? ` · ${i.culprit}` : ""} · ${plural(Number(i.count) || 0, "event")} · ${plural(Number(i.userCount) || 0, "user")}`,
           at: Date.parse(i.lastSeen),
@@ -152,7 +164,7 @@ export const sentry: Connector = {
           href: i.permalink,
           kind: itemKind,
           signal: `sentry:${i.id}`,
-          impact: sentryImpact(Number(i.userCount) || 0, Number(i.count) || 0),
+          impact: sentryImpact(Number(i.userCount) || 0, Number(i.count) || 0, recent(i)),
         };
       }),
     };

@@ -188,7 +188,7 @@ function IncidentCard({ inc, onFix }: { inc: IncidentView; onFix: (i: InboxItem)
           Live incident · started {ago(inc.start)}
         </div>
         <h2 id="incident-h">
-          {problems.length} problems across {tools} tools, all starting{inc.sha ? " after one deploy" : " together"}
+          {problems.length} {problems.length === 1 ? "problem" : "problems"} across {tools} {tools === 1 ? "tool" : "tools"}, all starting{inc.sha ? " after one deploy" : " together"}
         </h2>
         <p className="incident-sub">
           Worst: <b>{inc.top.title}</b>
@@ -284,7 +284,8 @@ function Fixes({ rows }: { rows: WatchRow[] }) {
 }
 
 function Inbox({ items, watching, onFix }: { items: InboxItem[]; watching: WatchRow[]; onFix: (i: InboxItem) => void }) {
-  const count = items.filter(urgent).length;
+  // A problem whose fix is confirmed doesn't need you any more, even while it's still listed.
+  const count = items.filter((i) => urgent(i) && i.fix?.state !== "fixed").length;
   return (
     <section className="inbox" aria-labelledby="inbox-h">
       <div className="section-head">
