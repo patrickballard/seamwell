@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { TOOLS } from "../board/catalog";
-import type { Http, InboxItem, ServiceId, ServiceSnapshot } from "../board/types";
+import type { Http, InboxItem, SeenBefore, ServiceId, ServiceSnapshot } from "../board/types";
+import type { DiffFile } from "../types";
 import { HOUR, ago, baseUrl, seg } from "../board/util";
 import { MCP_SERVICES, type McpOption, serviceNote, serviceServer } from "./mcp";
 
@@ -33,6 +34,37 @@ export interface ContextDeps {
   configFor: (id: ServiceId) => Record<string, string> | undefined;
   now: number;
   demo: boolean;
+  /** Looks up an earlier fix for a similar problem (lib/triage/history.ts). Optional, so tests can leave it out. */
+  previous?: (item: InboxItem, related: InboxItem[]) => Promise<PreviousFix | undefined>;
+}
+
+/** An earlier fix thread for the same or a similar problem, and what it changed. */
+export interface PreviousFix {
+  seen: SeenBefore;
+  /** The agent's last message in that thread. */
+  summary?: string;
+  /** From the thread's branch diff, while the branch still exists. */
+  files?: DiffFile[];
+  branch?: string;
+}
+
+export const PREVIOUS_TITLE = "Previous fix for a similar problem";
+
+/** Compact: what matched, when it was fixed, the PR, the files, and the summary (clipped). */
+export function previousFixSection(p: PreviousFix): Section {
+  const s = p.seen;
+  const when = new Date(s.at).toISOString().slice(0, 10);
+  const head = [
+    `Thread: ${s.title} (${s.fixed ? "confirmed fixed" : "started"} ${when})`,
+    `Matched on: ${s.why}`,
+    s.comebacks ? `Similar problems since that fix: ${s.comebacks}` : "",
+    s.pr ? `Pull request: #${s.pr.number} ${s.pr.url}` : p.branch ? `Branch: ${p.branch}` : "",
+    p.files?.length
+      ? `Files changed: ${p.files.slice(0, 12).map((f) => `${f.path} (+${f.added} −${f.removed})`).join(", ")}${p.files.length > 12 ? `, and ${p.files.length - 12} more` : ""}`
+      : "Files changed: not available (the branch is gone)",
+  ].filter(Boolean);
+  const summary = p.summary ? `Its final summary:\n${clip(p.summary, 1500)}` : "That thread has no summary.";
+  return { title: PREVIOUS_TITLE, body: `${head.join("\n")}\n\n${summary}` };
 }
 
 export const LABEL: Record<ServiceId, string> = Object.fromEntries(TOOLS.map((t) => [t.id, t.name])) as Record<ServiceId, string>;
@@ -200,13 +232,19 @@ export function composePrompt(item: InboxItem, related: InboxItem[], suspect: Co
   }
   if (suspect) parts.push("", "## Suspect commit", `${suspect.sha.slice(0, 7)}: ${suspect.why}`);
   for (const s of sections) parts.push("", `## ${s.title}`, fence(s));
+  const previous = sections.some((s) => s.title === PREVIOUS_TITLE);
   parts.push(
     "",
     "## What to do",
-    "1. Find the root cause in this repository. Read the code involved before changing anything.",
-    "2. Make the smallest change that fixes it, and add or update a test that would have caught it.",
-    "3. Run the relevant tests if you can.",
-    "4. Finish with a short summary: the cause, the fix, how you checked it, and anything you couldn't check.",
+    "1. Read the code involved before changing anything.",
+    "2. Before you change any code, list 2 to 4 hypotheses for the root cause. For each one, give the evidence for it and against it, from the material above and from the code. Then say which one you'll act on and why.",
+    "3. Write a test that reproduces the problem. Run it and confirm it fails before your fix.",
+    "4. Make the smallest change that fixes the root cause. Keep the diff small: no refactors, renames or formatting changes beyond what the fix needs.",
+    "5. Run the test again and confirm it passes, then run the other tests near the change.",
+    "6. Finish with a short summary: the cause, the fix, the test's result before and after the fix (both runs), and anything you couldn't check.",
+    ...(previous
+      ? ["", "A similar problem was fixed before (see \"Previous fix for a similar problem\"). Check whether this has the same cause, and if it does, say why the earlier fix didn't cover this case."]
+      : []),
     "",
     "Don't push, deploy, or change anything outside this repository. Any tools you've been given for these services are for reading.",
   );
@@ -239,7 +277,9 @@ export async function buildContext(service: ServiceId, itemId: string, deps: Con
   const gh = cfg("github");
   if (suspect && gh) jobs.push(attempt("Suspect commit", () => commitDetail(suspect.sha, gh, deps.http)));
 
-  const sections = (await Promise.all(jobs)).flat();
+  // An earlier fix for a similar problem goes last: it's background, not evidence of this failure.
+  const prev = deps.previous ? await deps.previous(item, related).catch(() => undefined) : undefined;
+  const sections = [...(await Promise.all(jobs)).flat(), ...(prev ? [previousFixSection(prev)] : [])];
 
   const services = [...new Set<ServiceId>([item.service, ...related.map((r) => r.service), "github"])];
   const mcp: McpOption[] = services.filter((id) => MCP_SERVICES.has(id)).map((id) => {

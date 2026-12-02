@@ -36,6 +36,8 @@ async function describeSource(service: ServiceId, itemId: string, title: string)
     if (item) {
       src.kind = item.kind;
       src.signal = item.signal;
+      // Kept for matching similar problems and for postmortems once the item has left the inbox.
+      Object.assign(src, { where: item.where, detail: item.detail, impact: item.impact, at: item.at, since: item.since, href: item.href });
       const r = item.signal ? snap?.readings?.[item.signal] : undefined;
       if (r?.type === "daily") src.baseline = r.baseline;
     }

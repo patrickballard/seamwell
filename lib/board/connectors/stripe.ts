@@ -112,6 +112,7 @@ export const stripe: Connector = {
         title: `${failed24.length} failed payment${failed24.length === 1 ? "" : "s"} in the last 24 hours`,
         detail: `${reasonText}${usualPerDay ? ` · usually about ${usualPerDay.toFixed(1)} a day` : ""}`,
         at: Math.max(...failed24.map((c) => c.created * 1000)),
+        since: Math.min(...failed24.map((c) => c.created * 1000)),
         href: "https://dashboard.stripe.com/payments?status[0]=failed",
         kind: "stripe.failed-payments",
         signal: "stripe:failed-payments",

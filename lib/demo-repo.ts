@@ -46,6 +46,60 @@ const AFTER = `export const PLANS = {
 
 let ready = false;
 
+/** An earlier fix thread's branch in the demo repo (see lib/triage/demo.ts), so its diff stat is real. */
+export const DEMO_OLD_BRANCH = "sw/fix-checkout-price-demo0old";
+
+const OLD_FIX_CHECKOUT = `import { PLANS } from "./pricing.ts";
+
+type Plan = (typeof PLANS)[keyof typeof PLANS];
+
+export function lineItems(plan: Plan, quantity = 1) {
+  if (!plan) throw new Error("Unknown plan");
+  if (!plan.priceId) throw new Error("This plan has no price");
+  return [{ price: plan.priceId, quantity }];
+}
+`;
+const OLD_FIX_TEST = `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { lineItems } from "./checkout.ts";
+
+test("a plan without a price fails with a clear error", () => {
+  assert.throws(() => lineItems({ amount: 2900 } as never), /no price/);
+});
+
+test("a plan with a price becomes one line item", () => {
+  assert.deepEqual(lineItems({ priceId: "price_pro_m", amount: 2900 }), [{ price: "price_pro_m", quantity: 1 }]);
+});
+`;
+
+/**
+ * Demo only: the branch an earlier fix thread left behind, cut from the first commit. Built in a
+ * throwaway worktree so the main checkout is never touched. Returns the branch and its base commit.
+ */
+export function ensureDemoFixBranch(repo = DEMO_REPO): { branch: string; base: string } | undefined {
+  const git = (...a: string[]) =>
+    execFileSync("git", ["-C", repo, "-c", "user.name=Sam Rivera", "-c", "user.email=sam@acme.example", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" }).trim();
+  try {
+    const base = git("rev-list", "--max-parents=0", "HEAD").split("\n")[0];
+    try {
+      git("rev-parse", "--verify", "-q", `refs/heads/${DEMO_OLD_BRANCH}`);
+      return { branch: DEMO_OLD_BRANCH, base };
+    } catch {}
+    const tmp = path.join(path.dirname(repo), ".old-fix");
+    fs.rmSync(tmp, { recursive: true, force: true });
+    git("worktree", "prune");
+    git("worktree", "add", "-q", "-b", DEMO_OLD_BRANCH, tmp, base);
+    fs.writeFileSync(path.join(tmp, "lib/checkout.ts"), OLD_FIX_CHECKOUT);
+    fs.writeFileSync(path.join(tmp, "lib/checkout.test.ts"), OLD_FIX_TEST);
+    execFileSync("git", ["-C", tmp, "-c", "user.name=Seamwell", "-c", "user.email=seamwell@localhost", "-c", "commit.gpgsign=false", "add", "-A"]);
+    execFileSync("git", ["-C", tmp, "-c", "user.name=Seamwell", "-c", "user.email=seamwell@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "Fail clearly when a plan has no price"]);
+    git("worktree", "remove", "--force", tmp);
+    return { branch: DEMO_OLD_BRANCH, base };
+  } catch {
+    return undefined;
+  }
+}
+
 export function ensureDemoRepo(): string {
   if (ready && fs.existsSync(path.join(DEMO_REPO, ".git"))) return DEMO_REPO;
   if (!fs.existsSync(path.join(DEMO_REPO, ".git"))) {

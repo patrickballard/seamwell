@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { WEIGHT, deployImpact } from "../impact";
-import type { Connector, FetchResult, Reading, Tone } from "../types";
+import type { Connector, DeployRecord, FetchResult, Reading, Tone } from "../types";
 import { DAY, HOUR, MINUTE, ago, dailyBuckets, fmtInt, plural, seg } from "../util";
 
 const API = "https://api.render.com/v1";
@@ -149,8 +149,24 @@ export const render: Connector = {
     for (const s of [...services].sort((a, b) => rank(a) - rank(b))) byType.set(typeName(s), (byType.get(typeName(s)) ?? 0) + 1);
     const pausedByUs = services.filter((s) => suspended(s) && suspendedByUs(s)).length;
 
+    // Finished deploys per service, newest first, for incident timelines and rollback suggestions.
+    const deploys: DeployRecord[] = services
+      .flatMap((s, i) =>
+        deploysOf[i].filter(finished).map((d: any) => ({
+          id: d.id,
+          at: created(d),
+          ok: !FAILED.has(d.status),
+          sha: d.commit?.id ?? undefined,
+          message: message(d) || undefined,
+          href: s.dashboardUrl ? `${s.dashboardUrl}/deploys/${seg(d.id)}` : undefined,
+          project: { id: s.id, name: s.name, href: s.dashboardUrl },
+        })),
+      )
+      .sort((a, b) => b.at - a.at);
+
     return {
       readings,
+      deploys,
       href: "https://dashboard.render.com",
       metrics: [
         {

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { deployImpact } from "../impact";
 import { arr, expectShape, obj, opt } from "../shape";
-import type { Connector, FetchResult, Reading, Tone } from "../types";
+import type { Connector, DeployRecord, FetchResult, Reading, Tone } from "../types";
 import { DAY, ago, dailyBuckets, fmtInt } from "../util";
 
 const API = "https://api.vercel.com";
@@ -97,8 +97,28 @@ export const vercel: Connector = {
       });
     }
 
+    // Production deploys for incident timelines and rollback suggestions.
+    const deploys: DeployRecord[] = deps
+      .filter((d) => d.target === "production" && (state(d) === "READY" || state(d) === "ERROR"))
+      .map((d) => {
+        const inspector: string | undefined = d.inspectorUrl;
+        // https://vercel.com/<team>/<project>/<id>: the team and project come from the path.
+        const [team, name] = /^https:\/\/vercel\.com\//.test(inspector ?? "") ? inspector!.slice(19).split(/[/?#]/).filter(Boolean) : [];
+        return {
+          id: d.uid,
+          at: d.created,
+          ok: state(d) === "READY",
+          sha: sha(d),
+          message: message(d) || undefined,
+          url: `https://${d.url}`,
+          href: inspector,
+          project: { id: cfg.project, name: name ?? d.name, account: team, href: team && name ? `https://vercel.com/${team}/${name}` : undefined },
+        };
+      });
+
     return {
       readings,
+      deploys,
       href: deps[0]?.inspectorUrl?.split("/").slice(0, 5).join("/"),
       metrics: [
         {

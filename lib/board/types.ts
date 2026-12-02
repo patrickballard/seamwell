@@ -1,3 +1,5 @@
+import type { IncidentView } from "../triage/incident";
+
 export type ServiceId =
   | "github"
   | "gitlab"
@@ -85,6 +87,61 @@ export interface Impact {
   score: number;
   /** Shown on the row, e.g. "38 users" or "$348 at risk". */
   reason: string;
+  /** The raw numbers behind the score, where the service gives them. Used by postmortems. */
+  users?: number;
+  events?: number;
+  /** Failed payments, and what they were for, formatted in their own currency (e.g. "$348"). */
+  failures?: number;
+  money?: string;
+}
+
+/**
+ * Where in the code a problem points, so a new problem can be matched with one fixed before.
+ * Sentry gives the culprit and the top in-app frame; CI gives the workflow.
+ */
+export interface CodeRef {
+  culprit?: string;
+  file?: string;
+  fn?: string;
+  workflow?: string;
+}
+
+/** How likely an item is to be fixable in code, 0–100, like Sentry Seer's actionability score. */
+export interface Fixability {
+  score: number;
+  label: "likely" | "look" | "not-code";
+  /** Each thing that moved the score, biggest first. */
+  reasons: { text: string; delta: number }[];
+}
+
+/** A past fix thread for the same or a similar problem. */
+export interface SeenBefore {
+  threadId: string;
+  title: string;
+  /** When it was confirmed fixed, or when the thread started if it never was. */
+  at: number;
+  fixed: boolean;
+  pr?: { number: number; url: string };
+  /** How many times a similar problem has shown up since that fix, this one included. */
+  comebacks: number;
+  /** Why it matched, e.g. "Same top stack frame (lib/checkout.ts)". */
+  why: string;
+}
+
+/** A production deploy, for incident timelines and rollback suggestions. */
+export interface DeployRecord {
+  id: string;
+  at: number;
+  /** It finished and went live. */
+  ok: boolean;
+  sha?: string;
+  message?: string;
+  /** The deploy's own URL, e.g. https://acme-web-8fk2.vercel.app. */
+  url?: string;
+  /** The deploy's page in the provider's dashboard. */
+  href?: string;
+  /** The project, site or service it belongs to. */
+  project?: { id: string; name?: string; href?: string; account?: string };
 }
 
 export type FixState = "open" | "watching" | "fixed" | "still";
@@ -100,6 +157,10 @@ export interface InboxItem {
   href?: string;
   /** Join keys for correlating across services later. */
   refs?: { sha?: string; branch?: string };
+  /** When the problem started (its first bad reading), when that's earlier than `at`. */
+  since?: number;
+  /** Where in the code it points, for matching similar problems. */
+  where?: CodeRef;
   kind?: ItemKind;
   /**
    * The same underlying problem across refreshes, e.g. "sentry:9001" or "vercel:production",
@@ -111,6 +172,10 @@ export interface InboxItem {
   draft?: "drafting" | "ready" | "failed";
   /** Added by triage: the latest fix thread for this signal and where it stands. */
   fix?: { threadId: string; title: string; state: FixState; reason?: string };
+  /** Added by triage: how likely this is to be fixable in code. Bad and warning items only. */
+  fixability?: Fixability;
+  /** Added by triage: a past fix thread for the same or a similar problem. */
+  seen?: SeenBefore;
 }
 
 /**
@@ -179,6 +244,8 @@ export interface ServiceSnapshot {
   metrics: Metric[];
   items: InboxItem[];
   readings?: Record<string, Reading>;
+  /** Recent production deploys, newest first. Hosting connectors only. */
+  deploys?: DeployRecord[];
 }
 
 export interface FieldSpec {
@@ -197,6 +264,8 @@ export interface FetchResult {
   metrics: Metric[];
   items: Omit<InboxItem, "service">[];
   readings?: Record<string, Reading>;
+  /** Recent production deploys, newest first. Hosting connectors only. */
+  deploys?: DeployRecord[];
 }
 
 export type Http = (
@@ -252,4 +321,6 @@ export interface BoardData {
   inbox: InboxItem[];
   /** Fix threads being verified, most recent change first. Added by triage. */
   watching?: WatchRow[];
+  /** Problems in several tools that started together, told as one story. Added by triage. */
+  incident?: IncidentView;
 }

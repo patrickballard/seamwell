@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { sentryImpact } from "../impact";
 import { arr, either, expectShape, obj, opt } from "../shape";
-import type { Connector, FetchResult, ItemKind, Reading } from "../types";
+import type { CodeRef, Connector, FetchResult, ItemKind, Reading } from "../types";
 import { DAY, HOUR, baseUrl, fmtCompact, fmtInt, seg } from "../util";
 
 /** The fields of an issue Seamwell reads. */
@@ -17,6 +17,33 @@ const ISSUES = arr(
     level: opt("string"),
   }),
 );
+
+/**
+ * When the current run of events started: the first hour of the latest unbroken stretch with events
+ * in the 24-hour stats, or the first event if that's more recent. Undefined without stats.
+ */
+function burstStart(i: any, now: number): number | undefined {
+  const first = Date.parse(i.firstSeen);
+  const pts: [number, number][] | undefined = i.stats?.["24h"];
+  if (!pts?.length) return now - first < DAY ? first : undefined;
+  const sorted = [...pts].sort((a, b) => a[0] - b[0]);
+  let start: number | undefined;
+  for (let k = sorted.length - 1; k >= 0; k--) {
+    if (!(sorted[k][1] > 0)) break;
+    start = sorted[k][0] * 1000;
+  }
+  if (start === undefined) return undefined;
+  return Number.isFinite(first) && first > start ? first : start;
+}
+
+/** The culprit and, for errors, the top in-app frame (Sentry puts it in the issue's metadata). */
+function codeRef(i: any): CodeRef | undefined {
+  const ref: CodeRef = {};
+  if (typeof i.culprit === "string" && i.culprit.trim()) ref.culprit = i.culprit.trim();
+  if (typeof i.metadata?.filename === "string" && i.metadata.filename) ref.file = i.metadata.filename;
+  if (typeof i.metadata?.function === "string" && i.metadata.function) ref.fn = i.metadata.function;
+  return Object.keys(ref).length ? ref : undefined;
+}
 
 export const sentry: Connector = {
   id: "sentry",
@@ -120,6 +147,8 @@ export const sentry: Connector = {
           title: `${kind}: ${i.title}`,
           detail: `${i.shortId}${i.culprit ? ` · ${i.culprit}` : ""} · ${fmtInt(Number(i.count) || 0)} events · ${fmtInt(i.userCount ?? 0)} users`,
           at: Date.parse(i.lastSeen),
+          since: burstStart(i, now),
+          where: codeRef(i),
           href: i.permalink,
           kind: itemKind,
           signal: `sentry:${i.id}`,
