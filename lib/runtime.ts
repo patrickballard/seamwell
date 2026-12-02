@@ -3,19 +3,39 @@ import fs from "node:fs";
 import { EventEmitter } from "node:events";
 import readline from "node:readline";
 import { randomBytes } from "node:crypto";
-import { ADAPTERS } from "./agents";
+import { ADAPTERS, usesApprovals, type TurnInput } from "./agents";
+import { attachmentPath } from "./attachments";
 import { configFor } from "./board/service";
 import { APPROVAL_TOOL, writeMcpConfig } from "./fix/mcp";
 import { pendingCount } from "./pending";
 import { fetchStatus } from "./pr";
+import { shouldDrain, takeNext } from "./queue";
 import { prepareWorktree } from "./setup";
+import { budgetForTurn, capLabel, capMessage, capReached } from "./spend";
 import { appendEvent, getThread, patchThread } from "./store";
-import type { NewEvent, Thread, ThreadEvent, ThreadView } from "./types";
+import type { Attachment, NewEvent, PermissionMode, Thread, ThreadEvent, ThreadView } from "./types";
+
+/** What Seamwell tracks about the agent process running a thread's turn. */
+interface Turn {
+  child: ChildProcess;
+  /** stdin still accepts messages (stream-json agents, until the turn's result). */
+  inputOpen: boolean;
+  permission: PermissionMode;
+  /** ExitPlanMode calls shown as plan cards, so their tool results are hidden. */
+  planCalls: Set<string>;
+  sawPlan: boolean;
+  sawText: boolean;
+  /** Claude Code stopped the run at its --max-budget-usd. */
+  budgetHit: boolean;
+  /** The thread's total reached its cap with this turn. */
+  capHit: boolean;
+}
 
 const g = globalThis as unknown as {
   __swBus?: EventEmitter;
   __swProcs?: Map<string, ChildProcess>;
   __swPreparing?: Map<string, AbortController>;
+  __swTurns?: Map<string, Turn>;
 };
 
 /** `event:<id>` carries a ThreadEvent, `thread:<id>` carries the updated ThreadView. */
@@ -23,6 +43,7 @@ export const bus = (g.__swBus ??= new EventEmitter().setMaxListeners(0));
 const procs = (g.__swProcs ??= new Map());
 /** Threads whose worktree is being set up; aborting stops the setup commands. */
 const preparing = (g.__swPreparing ??= new Map());
+const turns = (g.__swTurns ??= new Map());
 
 // If the server exits for any reason, take running agents with it so none keep editing unattended.
 const gx = globalThis as unknown as { __swExitHook?: boolean };
@@ -42,6 +63,11 @@ if (!gx.__swExitHook) {
 
 export function isRunning(id: string) {
   return procs.has(id) || preparing.has(id);
+}
+
+/** Whether a message can be sent into the running turn right now (see `steer`). */
+export function canSteer(id: string) {
+  return !!turns.get(id)?.inputOpen;
 }
 
 export function view(t: Thread): ThreadView {
@@ -71,31 +97,60 @@ export async function refreshPr(t: Thread): Promise<Thread> {
   return update(t.id, { pr }) ?? t;
 }
 
+/** The turn can't start (or the message can't be sent) right now. Routes answer 409 with the message. */
 export class BusyError extends Error {}
+/** The thread has reached its spend cap. */
+export class CapError extends BusyError {}
+
+function userEvent(text: string, attachments: Attachment[]): NewEvent {
+  return { kind: "user", text, ...(attachments.length ? { attachments } : {}) };
+}
+
+function turnInput(threadId: string, prompt: string, attachments: Attachment[]): TurnInput {
+  return { prompt, images: attachments.map((a) => ({ path: attachmentPath(threadId, a), type: a.type })) };
+}
+
+/** Builds stdin for one message, reading any images from disk. */
+function encode(thread: Thread, prompt: string, attachments: Attachment[]): string {
+  try {
+    return ADAPTERS[thread.agent].input(turnInput(thread.id, prompt, attachments));
+  } catch {
+    throw new BusyError("Couldn't read one of the attached images. Remove it and attach it again.");
+  }
+}
 
 /**
  * Runs one agent turn in the thread's worktree. Follow-ups resume the agent's own session.
  * `origin` is this server's own URL, which the agent uses to reach the approval tool.
  */
-export function runTurn(thread: Thread, prompt: string, origin: string, opts: { echoed?: boolean } = {}) {
+export function runTurn(thread: Thread, prompt: string, origin: string, opts: { echoed?: boolean; attachments?: Attachment[] } = {}) {
   if (isRunning(thread.id)) throw new BusyError("The agent is still working on this thread.");
   const adapter = ADAPTERS[thread.agent];
   const id = thread.id;
+  const attachments = opts.attachments ?? [];
+  const cap = adapter.reportsCost ? thread.spendCap : undefined;
+  if (capReached(cap, thread.costUsd)) {
+    throw new CapError(`This thread reached its ${capLabel(cap!)} spend cap. Raise the cap to continue.`);
+  }
+  const payload = encode(thread, prompt, attachments);
 
-  if (thread.permission === "ask" && !thread.mcpToken) {
+  if (usesApprovals(thread.permission) && !thread.mcpToken) {
     thread = update(id, { mcpToken: randomBytes(24).toString("hex") }) ?? thread;
   }
   const mcpConfigPath = adapter.id === "claude" ? writeMcpConfig(thread, origin, configFor) : undefined;
 
-  if (!opts.echoed) record(id, { kind: "user", text: prompt });
-  update(id, { status: "running" });
+  if (!opts.echoed) record(id, userEvent(prompt, attachments));
 
   const args = adapter.args({
     prompt,
     sessionId: thread.sessionId,
     permission: thread.permission,
     mcpConfigPath,
-    approvalTool: thread.permission === "ask" ? APPROVAL_TOOL : undefined,
+    approvalTool: usesApprovals(thread.permission) ? APPROVAL_TOOL : undefined,
+    model: thread.model,
+    effort: thread.effort,
+    budgetUsd: budgetForTurn(cap, thread.costUsd),
+    imagePaths: attachments.map((a) => attachmentPath(id, a)),
   });
   const child = spawn(adapter.bin, args, {
     cwd: thread.worktreePath,
@@ -104,6 +159,19 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
     stdio: ["pipe", "pipe", "pipe"],
   });
   procs.set(id, child);
+  const turn: Turn = {
+    child,
+    inputOpen: !!adapter.streamInput,
+    permission: thread.permission,
+    planCalls: new Set(),
+    sawPlan: false,
+    sawText: false,
+    budgetHit: false,
+    capHit: false,
+  };
+  turns.set(id, turn);
+  // After registering the process, so the view sent to open tabs says `running: true`.
+  update(id, { status: "running" });
 
   let finished = false;
   let stderr = "";
@@ -111,26 +179,57 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
     if (finished) return;
     finished = true;
     procs.delete(id);
+    turns.delete(id);
     bus.emit("turn-end", id);
     fn();
   };
+  // A stream-json agent keeps reading stdin until it closes; closing it after the result lets it exit.
+  const closeInput = () => {
+    if (!turn.inputOpen) return;
+    turn.inputOpen = false;
+    child.stdin?.end();
+  };
 
   child.stdin?.on("error", () => {}); // the process may exit before reading stdin
-  child.stdin?.end(prompt);
+  if (adapter.streamInput) child.stdin?.write(`${payload}\n`);
+  else child.stdin?.end(payload);
 
   readline.createInterface({ input: child.stdout! }).on("line", (line) => {
     if (!line.trim()) return;
     adapter.parse(
       line,
       (e) => {
-        if (e.kind === "result" && e.costUsd) {
-          // Claude Code reports the session's running total, and a resumed session keeps counting.
-          // Store the total on the thread and show this turn's share on the event.
-          const before = getThread(id)?.costUsd ?? 0;
-          const total = adapter.costIsCumulative ? Math.max(before, e.costUsd) : before + e.costUsd;
-          record(id, { ...e, costUsd: total - before });
-          update(id, { costUsd: total });
-          return;
+        switch (e.kind) {
+          case "plan":
+            if (e.callId) turn.planCalls.add(e.callId);
+            turn.sawPlan = true;
+            record(id, e);
+            return;
+          case "tool_result":
+            // ExitPlanMode's result is Claude Code (or Seamwell) declining to start work: the card covers it.
+            if (e.callId && turn.planCalls.has(e.callId)) return;
+            break;
+          case "text":
+            turn.sawText = true;
+            break;
+          case "result": {
+            closeInput();
+            if (e.reason === "budget") turn.budgetHit = true;
+            // Plan first, but no ExitPlanMode call: the plan is the agent's last message, so the card points at it.
+            if (turn.permission === "plan" && !e.isError && !turn.sawPlan && turn.sawText) record(id, { kind: "plan" });
+            turn.sawPlan = false;
+            turn.sawText = false;
+            if (e.costUsd) {
+              // Claude Code reports the session's running total, and a resumed session keeps counting.
+              // Store the total on the thread and show this turn's share on the event.
+              const before = getThread(id)?.costUsd ?? 0;
+              const total = adapter.costIsCumulative ? Math.max(before, e.costUsd) : before + e.costUsd;
+              record(id, { ...e, costUsd: total - before });
+              update(id, { costUsd: total });
+              if (capReached(cap, total)) turn.capHit = true;
+            } else record(id, e);
+            return;
+          }
         }
         record(id, e);
       },
@@ -153,11 +252,18 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
 
   child.on("close", (code, signal) =>
     finish(() => {
-      if (getThread(id)?.status === "stopped") {
+      const t = getThread(id);
+      if (t?.status === "stopped") {
         record(id, { kind: "status", text: "Stopped by you" });
-        bus.emit(`thread:${id}`, view(getThread(id)!));
+        bus.emit(`thread:${id}`, view(t));
+      } else if (turn.budgetHit || turn.capHit) {
+        // The cap stopped it: Claude Code mid-turn (budgetHit), or the turn that crossed it finished.
+        // Either way nothing more runs, queued messages included, until you raise the cap.
+        record(id, { kind: "status", text: t?.spendCap ? capMessage(t.spendCap) : "Stopped at the spend cap" });
+        update(id, { status: turn.budgetHit ? "stopped" : "idle", capped: { at: Date.now(), interrupted: turn.budgetHit } });
       } else if (code === 0) {
         update(id, { status: "idle" });
+        setImmediate(() => drainQueue(id, origin));
       } else if (signal) {
         // Killed from outside (server shutdown, sleep, Activity Monitor): not the agent's fault.
         record(id, { kind: "status", text: `Interrupted (${signal}). Send a message to pick up where it left off.` });
@@ -174,15 +280,50 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
 }
 
 /**
+ * Sends a message into the running turn (Claude Code's stream-json input). Claude reads it once
+ * its current tool calls finish. Returns false when the turn can't take one (not running, not a
+ * stream-json agent, or already finishing), in which case the caller should queue it instead.
+ */
+export function steer(id: string, text: string, attachments: Attachment[] = []): boolean {
+  const turn = turns.get(id);
+  const t = getThread(id);
+  if (!turn?.inputOpen || !t) return false;
+  const line = encode(t, text, attachments);
+  turn.child.stdin?.write(`${line}\n`);
+  record(id, userEvent(text, attachments));
+  return true;
+}
+
+/**
+ * Sends the oldest queued message, if the thread is idle and nothing holds the queue back
+ * (a failed or stopped turn, the spend cap, archiving). Returns whether a turn started.
+ */
+export function drainQueue(id: string, origin: string): boolean {
+  const t = getThread(id);
+  if (!t || isRunning(id) || !shouldDrain(t, true)) return false;
+  const { next, rest } = takeNext(t.queue);
+  if (!next) return false;
+  const after = update(id, { queue: rest }) ?? t;
+  try {
+    runTurn(after, next.text, origin, { attachments: next.attachments });
+    return true;
+  } catch (e) {
+    update(id, { queue: [next, ...rest] });
+    record(id, { kind: "error", text: `Couldn't send the queued message. ${e instanceof Error ? e.message : String(e)}` });
+    return false;
+  }
+}
+
+/**
  * Starts a new thread: optionally sets up its worktree first (env files, dependencies, setup script),
  * then runs the first agent turn. Setup steps appear in the thread as they happen.
  */
-export function startThread(thread: Thread, prompt: string, origin: string, setup: boolean) {
-  if (!setup) return runTurn(thread, prompt, origin);
+export function startThread(thread: Thread, prompt: string, origin: string, setup: boolean, attachments: Attachment[] = []) {
+  if (!setup) return runTurn(thread, prompt, origin, { attachments });
   const id = thread.id;
   const ac = new AbortController();
   preparing.set(id, ac);
-  record(id, { kind: "user", text: prompt });
+  record(id, userEvent(prompt, attachments));
   update(id, { status: "preparing" });
   record(id, { kind: "status", text: "Setting up the worktree" });
 
@@ -206,7 +347,12 @@ export function startThread(thread: Thread, prompt: string, origin: string, setu
         bus.emit("turn-end", id);
         return;
       }
-      runTurn(t, prompt, origin, { echoed: true });
+      try {
+        runTurn(t, prompt, origin, { echoed: true, attachments });
+      } catch (e) {
+        record(id, { kind: "error", text: e instanceof Error ? e.message : String(e) });
+        update(id, { status: "error" });
+      }
     });
 }
 

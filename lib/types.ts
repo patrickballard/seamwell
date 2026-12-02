@@ -6,8 +6,27 @@ export type AgentId = "claude" | "codex";
  * "edits": edits files; anything that would need approval is refused.
  * "ask": edits files; anything else (commands, MCP tools) waits for you to approve it in Seamwell. Claude Code only.
  * "full": no prompts at all (the worktree is the sandbox).
+ * "plan": reads and plans without editing (`--permission-mode plan`). Approving the plan switches the
+ *   thread to its `planNext` mode. Claude Code only.
  */
-export type PermissionMode = "edits" | "ask" | "full";
+export type PermissionMode = "edits" | "ask" | "full" | "plan";
+
+/** An image you attached to a message. Stored in DATA_DIR/attachments/<thread>/<id>.<ext>, never in the worktree. */
+export interface Attachment {
+  id: string;
+  name: string;
+  /** image/png, image/jpeg, image/gif or image/webp, checked against the file's own bytes. */
+  type: string;
+  size: number;
+}
+
+/** A follow-up written while the agent was busy. Sent in order when a turn ends successfully. */
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  attachments?: Attachment[];
+  createdAt: number;
+}
 
 /** "preparing": the worktree is being set up (env files, dependencies) before the agent starts. */
 export type ThreadStatus = "preparing" | "running" | "idle" | "error" | "stopped";
@@ -46,6 +65,18 @@ export interface Thread {
   pushedAt?: number;
   /** The pull request opened from this thread's branch. */
   pr?: PullRequest;
+  /** Model passed to the agent (`--model` / `-m`). Unset: the agent's own default. */
+  model?: string;
+  /** Reasoning effort (`--effort` / `-c model_reasoning_effort=`). Unset: the agent's own default. */
+  effort?: string;
+  /** Stop the agent once the thread's total cost reaches this many dollars. Claude Code only. */
+  spendCap?: number;
+  /** Set when the spend cap stopped the thread; cleared when you raise the cap. */
+  capped?: { at: number; interrupted: boolean };
+  /** Follow-ups waiting for the current turn to finish. */
+  queue?: QueuedMessage[];
+  /** Plan first: the permission mode to switch to when you approve the plan. */
+  planNext?: PermissionMode;
 }
 
 export type CheckState = "pass" | "fail" | "pending" | "skip";
@@ -108,7 +139,8 @@ export type ThreadEventKind =
   | "error"
   | "result"
   | "approval_request"
-  | "approval_result";
+  | "approval_result"
+  | "plan";
 
 /** One normalised entry in a thread, whatever agent produced it. */
 export interface ThreadEvent {
@@ -123,6 +155,10 @@ export interface ThreadEvent {
   isError?: boolean;
   costUsd?: number;
   durationMs?: number;
+  /** Images sent with a user message. */
+  attachments?: Attachment[];
+  /** Why a result ended early: "budget" when the spend cap stopped it. */
+  reason?: string;
 }
 
 export type NewEvent = Omit<ThreadEvent, "seq" | "ts">;

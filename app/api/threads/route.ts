@@ -1,14 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
-import { ADAPTERS, detectAgents, isAgentId } from "@/lib/agents";
+import { ADAPTERS, detectAgents, isAgentId, usesApprovals } from "@/lib/agents";
+import { AttachmentError, claimAttachments } from "@/lib/attachments";
+import { cleanEffort, cleanModel } from "@/lib/models";
+import { parseCap } from "@/lib/spend";
 import { board, CONNECTORS, configFor } from "@/lib/board/service";
 import type { ServiceId } from "@/lib/board/types";
 import { createWorktree, currentBranch, repoRoot } from "@/lib/git";
 import { body, error, guard, json } from "@/lib/http";
 import { startThread, view } from "@/lib/runtime";
 import { listThreads, listWatched, putThread, WORKTREES_DIR } from "@/lib/store";
-import type { AgentId, PermissionMode, Thread, ThreadSource } from "@/lib/types";
+import type { AgentId, Attachment, PermissionMode, Thread, ThreadSource } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -61,12 +64,19 @@ export async function POST(req: Request) {
     mcp: ServiceId[];
     source: { service: ServiceId; itemId: string; title: string };
     setup: boolean;
+    model: string;
+    effort: string;
+    spendCap: number | string | null;
+    planNext: PermissionMode;
+    attachments: Attachment[];
   }>(req);
   const prompt = typeof b.prompt === "string" ? b.prompt.trim() : "";
   const repoPath = typeof b.repoPath === "string" ? b.repoPath.trim() : "";
-  // "ask" needs Claude Code's permission hook; Codex falls back to "edits".
+  // "ask" and "plan" need Claude Code's permission hook; Codex falls back to "edits".
   const permission: PermissionMode =
-    b.permission === "full" ? "full" : b.permission === "ask" && b.agent === "claude" ? "ask" : "edits";
+    b.permission === "full" ? "full" : (b.permission === "ask" || b.permission === "plan") && b.agent === "claude" ? b.permission : "edits";
+  const planNext: PermissionMode | undefined =
+    permission !== "plan" ? undefined : b.planNext === "edits" || b.planNext === "full" ? b.planNext : "ask";
   const known = new Set(CONNECTORS.map((c) => c.id));
   const mcp = Array.isArray(b.mcp) ? b.mcp.filter((id) => known.has(id) && configFor(id)) : [];
   const source =
@@ -76,6 +86,13 @@ export async function POST(req: Request) {
 
   if (!prompt) return error(400, "Write a task for the agent.");
   if (!isAgentId(b.agent)) return error(400, "Pick Claude Code or Codex.");
+  const model = cleanModel(b.model);
+  if (model === null) return error(400, "That model name doesn't look right. Use letters, numbers, dots and dashes.");
+  const effort = cleanEffort(b.agent, b.effort);
+  if (effort === null) return error(400, "Pick an effort level from the list.");
+  // Codex doesn't report cost, so a cap couldn't be enforced: it's only kept for Claude Code.
+  const spendCap = ADAPTERS[b.agent].reportsCost ? parseCap(b.spendCap) : null;
+  if (spendCap === undefined) return error(400, "Write the spend cap as a dollar amount, like 5 or 2.50.");
   if (!path.isAbsolute(repoPath)) return error(400, "Use the repository's full path, starting with /.");
   if (!fs.existsSync(repoPath) || !fs.statSync(repoPath).isDirectory()) {
     return error(400, `No folder at ${repoPath}.`);
@@ -96,6 +113,14 @@ export async function POST(req: Request) {
   const id = randomUUID().slice(0, 8);
   const branch = `sw/${slugify(typeof b.title === "string" && b.title.trim() ? b.title : prompt)}-${id}`;
   const worktreePath = path.join(WORKTREES_DIR, id);
+
+  let attachments: Attachment[];
+  try {
+    attachments = claimAttachments(id, b.attachments);
+  } catch (e) {
+    if (e instanceof AttachmentError) return error(400, e.message);
+    throw e;
+  }
 
   const baseBranch = await currentBranch(root);
   let baseRef: string;
@@ -122,10 +147,14 @@ export async function POST(req: Request) {
     costUsd: 0,
     mcp: b.agent === "claude" && mcp.length ? mcp : undefined,
     source,
-    mcpToken: permission === "ask" ? randomBytes(24).toString("hex") : undefined,
+    mcpToken: usesApprovals(permission) ? randomBytes(24).toString("hex") : undefined,
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
+    ...(spendCap ? { spendCap } : {}),
+    ...(planNext ? { planNext } : {}),
   };
   putThread(thread);
   // Set up the worktree (env files, dependencies, setup script) unless the caller opted out.
-  startThread(thread, prompt, new URL(req.url).origin, b.setup !== false);
+  startThread(thread, prompt, new URL(req.url).origin, b.setup !== false, attachments);
   return json(view(thread), 201);
 }

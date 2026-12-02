@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { usesApprovals } from "../agents";
 import type { ServiceId } from "../board/types";
 import { DATA_DIR } from "../store";
 import type { Thread } from "../types";
@@ -94,7 +95,7 @@ export function writeMcpConfig(
   configFor: (id: ServiceId) => Record<string, string> | undefined,
 ): string | undefined {
   const servers: Record<string, McpServer> = {};
-  if (thread.permission === "ask" && thread.mcpToken) {
+  if (usesApprovals(thread.permission) && thread.mcpToken) {
     servers.seamwell = {
       type: "http",
       url: `${origin}/api/mcp`,
