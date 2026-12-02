@@ -413,7 +413,7 @@ export default function App() {
 
       <main className="main">
         {view === USAGE ? (
-          <Usage onOpenThread={go} />
+          <Usage onOpenThread={go} agentLabel={agentLabel} />
         ) : view ? (
           <ThreadPane
             key={view}

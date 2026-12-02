@@ -69,7 +69,8 @@ function Bars({ days, by }: { days: UsageReport["days"]; by: "cost" | "tokens" }
   );
 }
 
-export default function Usage({ onOpenThread }: { onOpenThread: (id: string) => void }) {
+export default function Usage({ onOpenThread, agentLabel }: { onOpenThread: (id: string) => void; agentLabel?: (id: string) => string }) {
+  const name = (id: string) => agentLabel?.(id) ?? AGENT[id] ?? id;
   const [data, setData] = useState<UsageReport | null>(null);
   const [err, setErr] = useState("");
   const [by, setBy] = useState<"cost" | "tokens">("cost");
@@ -181,7 +182,7 @@ export default function Usage({ onOpenThread }: { onOpenThread: (id: string) => 
                       {data.byModel.map((m) => (
                         <tr key={`${m.agent}/${m.model}`}>
                           <th scope="row">
-                            {AGENT[m.agent] ?? m.agent}
+                            {name(m.agent)}
                             <span className="mono usage-model">{m.model || "model not reported"}</span>
                           </th>
                           <td className="num">{m.turns}</td>
@@ -224,7 +225,7 @@ export default function Usage({ onOpenThread }: { onOpenThread: (id: string) => 
                               {r.title}
                             </a>
                             <span className="usage-model">
-                              {AGENT[r.agent] ?? r.agent}
+                              {name(r.agent)}
                               {r.archived ? " · archived" : ""}
                             </span>
                           </th>

@@ -9,3 +9,4 @@ next-env.d.ts
 dist
 .next-pkg
 *.tgz
+.next-*
