@@ -1,4 +1,5 @@
 import type { ServiceId } from "./board/types";
+import type { MergeMethod } from "./types";
 
 // Shared with the browser, so no Node imports here. Reading and saving live in prefs.ts.
 
@@ -18,6 +19,8 @@ export interface Prefs {
   density?: "comfortable" | "compact";
   /** Tint each tool's card with its brand colour. On unless turned off. */
   brandTint?: boolean;
+  /** The merge method you last chose, per repository (as gh names it, e.g. OWNER/NAME). Saved when you merge. */
+  mergeMethods?: Record<string, MergeMethod>;
 }
 
 export const ACCENTS = ["blue", "purple", "pink", "red", "orange", "green", "graphite"] as const;

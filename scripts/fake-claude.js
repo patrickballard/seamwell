@@ -8,6 +8,7 @@
 //                     Claude Code does with --permission-prompt-tool, and reports the decision
 //   "expensive"       costs $2.00; with --max-budget-usd below that, stops like Claude Code at its budget
 // With `--permission-mode plan` it writes nothing and presents a plan through ExitPlanMode.
+// With --resume <id> --fork-session it reports the new session as "<id>-fork".
 const fs = require("fs");
 const readline = require("readline");
 
@@ -21,7 +22,10 @@ const arg = (name) => {
   return i === -1 ? undefined : args[i + 1];
 };
 const streamInput = arg("--input-format") === "stream-json";
-const out = (o) => console.log(JSON.stringify({ session_id: "fake-session", ...o }));
+// --fork-session: resume the given session under a new id, as Claude Code does.
+const forked = args.includes("--fork-session") && arg("--resume");
+const session = forked ? `${arg("--resume")}-fork` : "fake-session";
+const out = (o) => console.log(JSON.stringify({ session_id: session, ...o }));
 
 async function askApproval(toolName, input) {
   const cfg = JSON.parse(fs.readFileSync(arg("--mcp-config"), "utf8")).mcpServers.seamwell;
@@ -59,7 +63,7 @@ let wake = () => {};
 
 async function run(prompt, images) {
   out({ type: "system", subtype: "init", model: arg("--model") ?? "fake-model" });
-  const resumed = args.includes("--resume") ? " (resumed)" : "";
+  const resumed = forked ? ` (forked from ${arg("--resume")})` : args.includes("--resume") ? " (resumed)" : "";
 
   if (arg("--permission-mode") === "plan") {
     const plan = `1. Read the code\n2. Make the change for: ${prompt.split("\n")[0]}\n3. Run the tests`;

@@ -36,7 +36,7 @@
     "live:check": "SEAMWELL_SECRETS=file SEAMWELL_DATA=$(mktemp -d \"${TMPDIR:-/tmp}/sw-live-XXXXXX\") node --import tsx scripts/live-check.ts",
     "live:seed": "node --import tsx scripts/live-seed.ts",
     "typecheck": "tsc --noEmit",
-    "dev:fake": "SEAMWELL_SECRETS=file SEAMWELL_DATA=${TMPDIR:-/tmp}/seamwell-dev SEAMWELL_CLAUDE_BIN=./scripts/fake-claude.js SEAMWELL_GH_BIN=./scripts/fake-gh.js SEAMWELL_DIST_DIR=.next-fake next dev -H 127.0.0.1 -p 3101",
+    "dev:fake": "SEAMWELL_SECRETS=file SEAMWELL_DATA=${SEAMWELL_DATA:-${TMPDIR:-/tmp}/seamwell-dev} SEAMWELL_CLAUDE_BIN=./scripts/fake-claude.js SEAMWELL_GH_BIN=./scripts/fake-gh.js SEAMWELL_DIST_DIR=${SEAMWELL_DIST_DIR:-.next-fake} SEAMWELL_WATCH_MS=${SEAMWELL_WATCH_MS:-1500} next dev -H 127.0.0.1 -p ${SEAMWELL_PORT:-3101}",
     "test": "SEAMWELL_SECRETS=file SEAMWELL_DATA=$(mktemp -d \"${TMPDIR:-/tmp}/sw-test-XXXXXX\") node --import tsx --test lib/*.test.ts lib/board/*.test.ts lib/fix/*.test.ts lib/diff/*.test.ts lib/triage/*.test.ts",
     "dev:demo": "SEAMWELL_DEMO=1 SEAMWELL_DEMO_AGENT=./bin/demo-agent.cjs SEAMWELL_SECRETS=file SEAMWELL_DATA=${TMPDIR:-/tmp}/seamwell-demo next dev -H 127.0.0.1 -p 3100",
     "smoke": "node scripts/smoke.mjs",

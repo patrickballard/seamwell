@@ -8,11 +8,13 @@ import { attachmentPath } from "./attachments";
 import { configFor } from "./board/service";
 import { APPROVAL_TOOL, writeMcpConfig } from "./fix/mcp";
 import { pendingCount } from "./pending";
+import { createCheckpoint } from "./checkpoints";
 import { fetchStatus } from "./pr";
+import { fetchComments, pendingComments } from "./pr-comments";
 import { shouldDrain, takeNext } from "./queue";
 import { prepareWorktree } from "./setup";
 import { budgetForTurn, capLabel, capMessage, capReached } from "./spend";
-import { appendEvent, getThread, patchThread } from "./store";
+import { appendEvent, getEvents, getThread, patchThread } from "./store";
 import type { Attachment, NewEvent, PermissionMode, Thread, ThreadEvent, ThreadView } from "./types";
 
 /** What Seamwell tracks about the agent process running a thread's turn. */
@@ -87,11 +89,17 @@ export function update(id: string, patch: Partial<Thread>) {
   return t;
 }
 
-/** Refreshes an open PR's state and CI from GitHub; open views get the change over the thread stream. */
+/**
+ * Refreshes an open PR's state, CI and review comments from GitHub; open views get the change over
+ * the thread stream.
+ */
 export async function refreshPr(t: Thread): Promise<Thread> {
   if (!t.pr || t.pr.state !== "open") return t;
-  const s = await fetchStatus(t.pr, fs.existsSync(t.worktreePath) ? t.worktreePath : t.repoPath);
-  const pr = { ...t.pr, state: s.state, ci: s.ci };
+  const cwd = fs.existsSync(t.worktreePath) ? t.worktreePath : t.repoPath;
+  const [s, c] = await Promise.all([fetchStatus(t.pr, cwd), fetchComments(t.pr, cwd)]);
+  // A failed comment fetch keeps the last list, like CI does.
+  const pending = c.error ? (t.pr.comments?.pending ?? []) : pendingComments(c.items, t.pr.addressed).map((x) => x.id);
+  const pr = { ...t.pr, state: s.state, ci: s.ci, head: s.head, autoMerge: s.autoMerge, comments: { pending, ...(c.error ? { error: c.error } : {}) } };
   // Only write when something changed: every write moves the thread to the top of the list.
   if (JSON.stringify(pr) === JSON.stringify(t.pr)) return t;
   return update(t.id, { pr }) ?? t;
@@ -120,6 +128,22 @@ function encode(thread: Thread, prompt: string, attachments: Attachment[]): stri
 }
 
 /**
+ * Snapshots the worktree before a turn (see lib/checkpoints.ts), tied to the user message that
+ * starts it. A failure is noted in the thread and the turn goes ahead.
+ */
+function saveCheckpoint(thread: Thread, seq: number | undefined) {
+  if (!seq || !fs.existsSync(thread.worktreePath)) return;
+  try {
+    const commit = createCheckpoint(thread.worktreePath, thread.id, seq);
+    const list = (getThread(thread.id)?.checkpoints ?? []).filter((c) => c.seq !== seq);
+    update(thread.id, { checkpoints: [...list, { seq, commit, at: Date.now() }] });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message.split("\n").slice(0, 3).join("\n") : String(e);
+    record(thread.id, { kind: "status", text: `Couldn't save a checkpoint before this turn, so its files can't be restored later.\n${msg}` });
+  }
+}
+
+/**
  * Runs one agent turn in the thread's worktree. Follow-ups resume the agent's own session.
  * `origin` is this server's own URL, which the agent uses to reach the approval tool.
  */
@@ -139,7 +163,8 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
   }
   const mcpConfigPath = adapter.id === "claude" ? writeMcpConfig(thread, origin, configFor) : undefined;
 
-  if (!opts.echoed) record(id, userEvent(prompt, attachments));
+  const userSeq = opts.echoed ? getEvents(id).findLast((e) => e.kind === "user")?.seq : record(id, userEvent(prompt, attachments)).seq;
+  saveCheckpoint(thread, userSeq);
 
   const args = adapter.args({
     prompt,
@@ -152,6 +177,8 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
     budgetUsd: budgetForTurn(cap, thread.costUsd),
     imagePaths: attachments.map((a) => attachmentPath(id, a)),
   });
+  // A forked thread's first turn resumes the parent's Claude Code session as a new session.
+  if (thread.forkSession && thread.sessionId && adapter.id === "claude") args.push("--fork-session");
   const child = spawn(adapter.bin, args, {
     cwd: thread.worktreePath,
     // Approvals can take a while: give MCP tool calls an hour before the agent gives up waiting.
@@ -234,7 +261,8 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
         record(id, e);
       },
       (sessionId) => {
-        if (getThread(id)?.sessionId !== sessionId) update(id, { sessionId });
+        const cur = getThread(id);
+        if (cur?.sessionId !== sessionId || cur?.forkSession) update(id, { sessionId, forkSession: undefined });
       },
     );
   });

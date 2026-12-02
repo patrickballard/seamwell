@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { sameTree, snapshotState } from "./checkpoints";
 import type { DiffFile } from "./types";
 
 const run = promisify(execFile);
@@ -48,17 +49,35 @@ export async function currentBranch(repo: string): Promise<string | undefined> {
   }
 }
 
+/**
+ * Starts a new branch and worktree from another worktree's current files, uncommitted and
+ * untracked ones included (never ignored ones). That state becomes one commit on the new branch;
+ * when there's nothing uncommitted, the branch starts at the other worktree's HEAD. The other
+ * worktree, its branch and its index are untouched. Returns the new branch's first commit.
+ */
+export async function forkWorktree(from: string, repo: string, worktreePath: string, branch: string, message: string): Promise<string> {
+  const head = (await git(from, ["rev-parse", "HEAD"])).trim();
+  const snap = snapshotState(from, message);
+  const start = sameTree(from, snap, head) ? head : snap;
+  await git(repo, ["worktree", "add", "-b", branch, worktreePath, start]);
+  return start;
+}
+
 export async function removeWorktree(repo: string, worktreePath: string) {
   await git(repo, ["worktree", "remove", "--force", worktreePath]);
 }
 
-/** Everything the agent changed since the thread started: commits, edits and new files. */
-export async function worktreeDiff(worktree: string, base: string): Promise<{ patch: string; files: DiffFile[] }> {
+/**
+ * Everything that changed since `base` (the thread's starting commit, a checkpoint or HEAD):
+ * commits, edits and new files. With `to`, the changes between two commits instead.
+ */
+export async function worktreeDiff(worktree: string, base: string, to?: string): Promise<{ patch: string; files: DiffFile[] }> {
   // Mark new files as intent-to-add so `git diff` includes them. Ignored files stay ignored.
-  await git(worktree, ["add", "--intent-to-add", "."]);
+  if (!to) await git(worktree, ["add", "--intent-to-add", "."]);
+  const range = to ? [base, to] : [base];
   const [patch, numstat] = await Promise.all([
-    git(worktree, ["diff", base, "--no-color", "--no-ext-diff"]),
-    git(worktree, ["diff", base, "--numstat"]),
+    git(worktree, ["diff", ...range, "--no-color", "--no-ext-diff"]),
+    git(worktree, ["diff", ...range, "--numstat"]),
   ]);
   const files = numstat
     .split("\n")

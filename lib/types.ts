@@ -77,7 +77,54 @@ export interface Thread {
   queue?: QueuedMessage[];
   /** Plan first: the permission mode to switch to when you approve the plan. */
   planNext?: PermissionMode;
+  /** Snapshots of the worktree taken before each agent turn, oldest first. */
+  checkpoints?: Checkpoint[];
+  /** The last "Restore files": the snapshot taken just before it, which "Undo restore" goes back to. */
+  restore?: RestorePoint;
+  /** The thread this one was forked from. */
+  forkedFrom?: { id: string; title: string };
+  /** Claude Code: the next turn resumes the parent's session as a new one (`--fork-session`). Cleared once it has its own session. */
+  forkSession?: boolean;
+  /** Watch PR: send Fix CI or Address comments to the agent on its own. Opt-in, per thread. */
+  watch?: PrWatch;
 }
+
+/** The worktree's full state (tracked and untracked, not ignored) before a turn. */
+export interface Checkpoint {
+  /** The seq of the user message that started the turn. */
+  seq: number;
+  /** A commit stored under refs/seamwell/checkpoints/<thread>/<seq>. */
+  commit: string;
+  at: number;
+}
+
+export interface RestorePoint {
+  /** The state just before the restore. */
+  undo: string;
+  /** The checkpoint (user message seq) that was restored, or 0 for an undo. */
+  seq: number;
+  /** The status event that reported the restore: its row carries "Undo restore". */
+  eventSeq: number;
+}
+
+export interface PrWatch {
+  on: boolean;
+  /** Push the agent's fix when it finishes. Never force. */
+  autoPush: boolean;
+  /** Automatic turns sent for `prNumber`. Capped at 3. */
+  attempts: number;
+  prNumber: number;
+  /** The failing checks (and commit) already acted on, so the same failure isn't sent twice. */
+  ciKey?: string;
+  /** Review comments that were already there when watching started. */
+  seen?: string[];
+  /** The automatic turn in progress. */
+  busy?: "ci" | "comments";
+  /** Why watching stopped on its own. */
+  stopped?: string;
+}
+
+export type MergeMethod = "squash" | "merge" | "rebase";
 
 export type CheckState = "pass" | "fail" | "pending" | "skip";
 
@@ -103,6 +150,14 @@ export interface PullRequest {
   base?: string;
   state: "open" | "merged" | "closed";
   ci?: CiStatus;
+  /** The head commit GitHub reports. */
+  head?: string;
+  /** Set while GitHub's auto-merge is on for this PR. */
+  autoMerge?: { method?: MergeMethod } | null;
+  /** Unresolved review threads and comments the agent hasn't been sent yet. */
+  comments?: { pending: string[]; error?: string };
+  /** Review comments already sent to the agent (ids). */
+  addressed?: string[];
 }
 
 export interface ThreadSource {
