@@ -98,6 +98,8 @@ export function view(c: Connector): ConnectionView {
   const values: Record<string, string> = {};
   for (const f of c.fields) {
     const v = cfg?.[f.key] ?? "";
+    // Hidden secrets (a refresh token) aren't shown at all, not even masked.
+    if (f.hidden && f.secret) continue;
     values[f.key] = f.secret ? maskSecret(v) : v;
   }
   return { id: c.id, label: c.label, setup: c.setup, docsUrl: c.docsUrl, fields: c.fields, configured: !!cfg, values };
@@ -117,7 +119,14 @@ export function clearSecretCacheForTests() {
 export function resolveValues(c: Connector, incoming: Record<string, unknown>): { values?: Record<string, string>; error?: string } {
   const saved = getConfig(c.id) ?? {};
   const values: Record<string, string> = {};
+  // Hidden fields belong to the saved token (a sign-in's refresh token, say). They're kept only
+  // while every token in the form is still the saved one: typing a new token drops them.
+  const sameTokens = c.fields.every((f) => !f.secret || f.hidden || (typeof incoming[f.key] === "string" && (incoming[f.key] as string).startsWith(MASK)));
   for (const f of c.fields) {
+    if (f.hidden) {
+      if (sameTokens && saved[f.key]) values[f.key] = saved[f.key];
+      continue;
+    }
     let v = typeof incoming[f.key] === "string" ? (incoming[f.key] as string).trim() : "";
     if (f.secret && v.startsWith(MASK)) v = saved[f.key] ?? "";
     if (!v && f.default) v = f.default;

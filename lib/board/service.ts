@@ -26,6 +26,7 @@ import { DriftError, isDrift } from "./shape";
 import type { BoardData, CallRecord, Connector, ErrorKind, FetchResult, ItemKind, Http, InboxItem, RunRecord, ServiceId, ServiceSnapshot, Tone } from "./types";
 import { DAY, HttpError, makeLiveHttp, traceHttp } from "./util";
 import { exhausted, paceMs } from "./pace";
+import { freshConfig } from "../oauth/refresh";
 
 /** In catalogue order (lib/board/catalog.ts), which is the board's order until someone picks their own. */
 export const CONNECTORS: Connector[] = [
@@ -177,7 +178,13 @@ async function snapshot(c: Connector, force: boolean, explicit = false): Promise
   let p = inflight.get(c.id);
   if (!p) {
     const now = Date.now();
-    p = runRecorded(c, cfg, now).finally(() => inflight.delete(c.id));
+    p = freshConfig(c, cfg, now)
+      .then(
+        (fresh) => runRecorded(c, fresh, now),
+        // A signed-in token that can't be renewed: ask to sign in again, like a rejected token.
+        (e): ServiceSnapshot => ({ service: c.id, label: c.label, ok: false, error: e instanceof Error ? e.message : String(e), errorKind: "auth", fetchedAt: now, metrics: [], items: [] }),
+      )
+      .finally(() => inflight.delete(c.id));
     inflight.set(c.id, p);
   }
   let snap = await p;

@@ -96,3 +96,18 @@ Add a tool by writing a connector in `lib/board/connectors/` with its fields, `f
 | `SEAMWELL_SECRETS` | `auto` | Where tokens go: `keychain` (macOS Keychain or Linux Secret Service), `file`, or `auto` to use the keychain when there is one |
 | `SEAMWELL_DEMO` | unset | `1` shows sample data for every tool |
 | `SEAMWELL_DEMO_AGENT` | unset | With `SEAMWELL_DEMO`, the scripted agent to run instead of Claude Code (`bin/demo-agent.cjs`) |
+
+## Sign in with GitHub
+
+The **Sign in with GitHub** button needs a GitHub App with the device flow turned on. Its client ID and name are public, so they can live in the code (`githubApp()` in `lib/oauth/github.ts`), or come from `SEAMWELL_GITHUB_CLIENT_ID` and `SEAMWELL_GITHUB_APP_SLUG`. To register one, open GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App**:
+
+- **Homepage URL:** the repository's URL.
+- **Callback URL:** leave empty. **Expire user authorization tokens:** on. **Request user authorization during installation:** off. **Enable Device Flow:** on.
+- **Webhook:** untick **Active**.
+- **Repository permissions:** Actions, Contents, Metadata and Pull requests, all **Read-only**. Nothing else, and no account permissions.
+- **Where can this GitHub App be installed?** Any account.
+
+After creating it, copy the **Client ID** (starts with `Iv`) and the app's name from its public URL (`github.com/apps/<name>`). Don't generate a client secret or a private key: the device flow doesn't use them.
+
+`SEAMWELL_GITHUB_URL` and `SEAMWELL_GITHUB_API` point sign-in and the GitHub connector at another host, for GitHub Enterprise Server or a fake GitHub in tests.
+

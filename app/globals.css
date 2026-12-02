@@ -680,3 +680,8 @@ pre.postmortem { max-height: 60vh; font-size: 12px; }
 .locked-card { max-width: 460px; display: flex; flex-direction: column; gap: 10px; }
 .locked-card h1 { margin: 0; font: 700 22px/1.2 var(--font-display); letter-spacing: -0.02em; }
 .locked-card p { margin: 0; font-size: 14px; line-height: 1.55; }
+
+/* Sign in with a vendor (app/ui/SignIn.tsx). */
+.signin { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 12px; border-radius: 10px; background: var(--fill); }
+.signin .opt-select { width: 100%; }
+.signin-code { font-size: 22px; font-weight: 600; letter-spacing: 0.12em; user-select: all; }

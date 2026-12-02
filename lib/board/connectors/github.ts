@@ -1,10 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { githubApp } from "../../oauth/github";
 import { WEIGHT, ciImpact } from "../impact";
 import { arr, expectShape, obj, opt } from "../shape";
 import type { Connector, FetchResult, Reading } from "../types";
 import { DAY, dailyBuckets, fmtInt, plural, seg } from "../util";
 
-const API = "https://api.github.com";
+/** api.github.com, unless SEAMWELL_GITHUB_API points elsewhere (GitHub Enterprise Server, or a fake in tests). */
+const API = () => githubApp().api;
 /** The most runs GitHub reports in total_count for a list filtered by date. */
 const RUN_COUNT_CAP = 2500;
 
@@ -44,12 +46,16 @@ export const github: Connector = {
       placeholder: "github_pat_…",
       help: "Leave empty for a public repository. GitHub then allows 60 requests an hour, so the board refreshes less often.",
     },
+    // Filled by Sign in with GitHub (lib/oauth/github.ts), never typed.
+    { key: "refreshToken", label: "Refresh token", secret: true, optional: true, hidden: true },
+    { key: "tokenExpires", label: "Token expires", optional: true, hidden: true },
+    { key: "account", label: "Signed in as", optional: true, hidden: true },
   ],
 
   async fetch(cfg, http, now): Promise<FetchResult> {
     const [owner, name] = cfg.repo.split("/");
     if (!owner || !name) throw new Error('Repository should look like "owner/name".');
-    const base = `${API}/repos/${seg(owner)}/${seg(name)}`;
+    const base = `${API()}/repos/${seg(owner)}/${seg(name)}`;
     const headers: Record<string, string> = {
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",

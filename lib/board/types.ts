@@ -258,6 +258,8 @@ export interface FieldSpec {
   placeholder?: string;
   help?: string;
   default?: string;
+  /** Set by Seamwell (signing in fills these), never typed or shown in the form. */
+  hidden?: boolean;
 }
 
 export interface FetchResult {

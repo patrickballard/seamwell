@@ -5,6 +5,7 @@ import type { ConnectionView, ServiceId } from "@/lib/board/types";
 import { BETA_NOTE, TOOL } from "@/lib/board/catalog";
 import { IconExternal } from "./Icons";
 import Inspect from "./Inspect";
+import GitHubSignIn from "./SignIn";
 import { ServiceChip } from "./ServiceChip";
 import Sheet from "./Sheet";
 import { usePrefs } from "./usePrefs";
@@ -27,12 +28,14 @@ export default function Connections({
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [saves, setSaves] = useState(0);
+  const [signin, setSignin] = useState<ServiceId[]>([]);
 
   useEffect(() => {
     fetch("/api/connections")
       .then((r) => r.json())
-      .then((d: { demo: boolean; storage: string; connections: ConnectionView[] }) => {
+      .then((d: { demo: boolean; storage: string; signin?: ServiceId[]; connections: ConnectionView[] }) => {
         setList(d.connections);
+        setSignin(d.signin ?? []);
         setStorage(d.storage);
         setDemo(d.demo);
         setActive((a) => a ?? d.connections.find((c) => !c.configured)?.id ?? d.connections[0]?.id);
@@ -135,13 +138,26 @@ export default function Connections({
                 <span>{BETA_NOTE}</span>
               </p>
             )}
+            {current.id === "github" && signin.includes("github") && !demo && (
+              <GitHubSignIn
+                connection={current}
+                onSaved={(c, snap) => {
+                  replace(c);
+                  setValues(c.values);
+                  setSaves((n) => n + 1);
+                  setMsg({ tone: "ok", text: `Connected. ${snap.metrics.length} metrics and ${snap.items.length} inbox items.` });
+                  onChanged();
+                }}
+              />
+            )}
             <p className="hint" style={{ margin: 0, fontSize: 12.5 }}>
+              {current.id === "github" && signin.includes("github") && !demo && "Or paste a token: "}
               {current.setup}{" "}
               <a href={current.docsUrl} target="_blank" rel="noreferrer" style={{ whiteSpace: "nowrap" }}>
                 Create one <IconExternal size={11} />
               </a>
             </p>
-            {current.fields.map((f) => (
+            {current.fields.filter((f) => !f.hidden).map((f) => (
               <div className="field" key={f.key}>
                 <label htmlFor={`f-${current.id}-${f.key}`}>
                   {f.label}

@@ -5,6 +5,7 @@ import type { Http, InboxItem, SeenBefore, ServiceId, ServiceSnapshot } from "..
 import type { DiffFile } from "../types";
 import { HOUR, ago, baseUrl, seg } from "../board/util";
 import { MCP_SERVICES, type McpOption, serviceNote, serviceServer } from "./mcp";
+import { githubApp } from "../oauth/github";
 
 /**
  * A context pack is everything an agent should know before it starts fixing an inbox item:
@@ -107,7 +108,7 @@ function ghBase(cfg: Record<string, string>) {
   const [owner, name] = cfg.repo.split("/");
   const headers: Record<string, string> = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
   if (cfg.token) headers.Authorization = `Bearer ${cfg.token}`;
-  return { base: `https://api.github.com/repos/${seg(owner)}/${seg(name)}`, headers };
+  return { base: `${githubApp().api}/repos/${seg(owner)}/${seg(name)}`, headers };
 }
 
 async function sentryEvent(itemId: string, cfg: Record<string, string>, http: Http): Promise<Section[]> {

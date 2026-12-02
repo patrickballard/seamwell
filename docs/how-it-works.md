@@ -135,6 +135,14 @@ Every tool Seamwell can read, with the token each one needs, is listed in [tools
 
 Open **Board** in the sidebar, then **Connections**. Each service asks for a read-only token; Seamwell tests it against the live API and only saves it if that works.
 
+**Sign in with GitHub.** Instead of a token, GitHub can use Seamwell's GitHub App (`lib/oauth/github.ts`):
+
+1. Click **Sign in with GitHub**. Seamwell shows a short code and opens github.com, where you enter it and approve. This is GitHub's device flow, which needs no client secret, so it works in an open-source app running on your computer.
+2. Pick a repository from the ones you've installed the app on. **Add repositories** opens the app's install page, and **List again** picks up the change.
+3. Seamwell saves the token from the server's side of the sign-in: the browser never receives it.
+
+The app asks only for read access to Metadata, Contents, Pull requests and Actions, and sees only the repositories you install it on. Its tokens last 8 hours. Seamwell renews one 10 minutes before it expires (`lib/oauth/refresh.ts`), with no client secret, and saves the new pair; the refresh token lasts 6 months. If the renewal is refused, the card asks you to sign in again. Pasting a token still works, and replaces the sign-in. The button only appears when this copy of Seamwell has the app's client ID ([development.md](development.md#sign-in-with-github)).
+
 | Service | Token | Shows | Inbox |
 | --- | --- | --- | --- |
 | GitHub | Fine-grained PAT, read: Metadata, Pull requests, Actions. Optional for public repos | Open PRs, CI on the default branch, runs per day | Failing workflows on the default branch or a branch with an open PR; one summary item for PRs open over 5 days |
