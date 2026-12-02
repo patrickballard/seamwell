@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { AgentId, AgentInfo, NewEvent, PermissionMode } from "./types";
+import { claudeModel, claudeTokens, codexTokens } from "./usage";
 
 const run = promisify(execFile);
 
@@ -99,6 +100,8 @@ const claude: AgentAdapter = {
           isError: !!m.is_error,
           costUsd: typeof m.total_cost_usd === "number" ? m.total_cost_usd : undefined,
           durationMs: m.duration_ms,
+          tokens: claudeTokens(m.usage),
+          model: claudeModel(m.modelUsage),
         });
         break;
     }
@@ -168,7 +171,7 @@ const codex: AgentAdapter = {
         }
         break;
       case "turn.completed":
-        emit({ kind: "result" });
+        emit({ kind: "result", tokens: codexTokens(m.usage) });
         break;
       case "turn.failed":
         emit({ kind: "error", text: m.error?.message ?? "Turn failed" });

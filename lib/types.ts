@@ -1,4 +1,5 @@
 import type { ItemKind, ServiceId } from "./board/types";
+import type { Tokens } from "./usage";
 
 export type AgentId = "claude" | "codex";
 
@@ -46,6 +47,8 @@ export interface Thread {
   pushedAt?: number;
   /** The pull request opened from this thread's branch. */
   pr?: PullRequest;
+  /** Kept at the top of the sidebar. Missing means not pinned. */
+  pinned?: boolean;
 }
 
 export type CheckState = "pass" | "fail" | "pending" | "skip";
@@ -123,6 +126,10 @@ export interface ThreadEvent {
   isError?: boolean;
   costUsd?: number;
   durationMs?: number;
+  /** On "result": tokens the turn used, when the agent reports them. */
+  tokens?: Tokens;
+  /** On "result": the model that did the turn, when the agent says. */
+  model?: string;
 }
 
 export type NewEvent = Omit<ThreadEvent, "seq" | "ts">;

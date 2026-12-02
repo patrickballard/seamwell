@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import { removeMcpConfig } from "@/lib/fix/mcp";
 import { removeWorktree, snapshotWorktree } from "@/lib/git";
-import { error, guard, json } from "@/lib/http";
-import { isRunning, update, view } from "@/lib/runtime";
-import { getEvents, getThread } from "@/lib/store";
+import { body, error, guard, json } from "@/lib/http";
+import { bus, isRunning, update, view } from "@/lib/runtime";
+import { getEvents, getThread, setThreadMeta } from "@/lib/store";
 import { startWatching } from "@/lib/triage/verify";
 
 export const runtime = "nodejs";
@@ -17,6 +17,25 @@ export async function GET(req: Request, { params }: Ctx) {
   const t = getThread((await params).id);
   if (!t) return error(404, "No such thread.");
   return json({ thread: view(t), events: getEvents(t.id) });
+}
+
+/** Renames or pins a thread. Neither moves it in the list or touches its branch. */
+export async function PATCH(req: Request, { params }: Ctx) {
+  const blocked = guard(req);
+  if (blocked) return blocked;
+  const t = getThread((await params).id);
+  if (!t) return error(404, "No such thread.");
+  const b = await body<{ title: unknown; pinned: unknown }>(req);
+  const patch: { title?: string; pinned?: boolean } = {};
+  if (b.title !== undefined) {
+    const title = typeof b.title === "string" ? b.title.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+    if (!title) return error(400, "Give the thread a name.");
+    patch.title = title;
+  }
+  if (typeof b.pinned === "boolean") patch.pinned = b.pinned;
+  const next = setThreadMeta(t.id, patch)!;
+  bus.emit(`thread:${t.id}`, view(next));
+  return json(view(next));
 }
 
 /**
