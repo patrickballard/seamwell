@@ -618,3 +618,47 @@ textarea.prompt { font: 12px/1.55 var(--mono); min-height: 240px; }
 .call-body { margin: 4px 0 0; max-height: 260px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--code-bg); font-size: 11.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-all; }
 .tool-error.drift { flex-wrap: wrap; }
 .tool-error.drift b { flex-basis: 100%; font-size: 12.5px; }
+
+/* ── Triage extras: seen before, fixability, incident timeline, rollback, postmortem ── */
+.seen { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--text-2); line-height: 1.4; }
+.seen svg { flex: none; margin-top: 2px; color: var(--accent); }
+.seen a { color: var(--accent); overflow-wrap: anywhere; }
+.row-seen { grid-column: 2 / 4; margin-top: 4px; }
+.incident-seen { margin-top: 8px; }
+.fix-chip { display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 11px; font-weight: 500; color: var(--text-2); box-shadow: inset 0 0 0 0.5px var(--separator); cursor: help; }
+.fix-chip:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; }
+.fix-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+.fix-chip.likely { color: var(--green); }
+.fix-chip.likely .fix-dot { background: var(--green); }
+.fix-chip.look .fix-dot { background: var(--orange); }
+.fix-chip.not-code { color: var(--text-3); }
+.timeline { margin-top: 14px; background: var(--fill-2); }
+.tl { list-style: none; margin: 0; padding: 2px 12px 10px; display: flex; flex-direction: column; }
+.tl-item { display: grid; grid-template-columns: 92px 14px minmax(0, 1fr); gap: 0 8px; align-items: start; position: relative; padding: 4px 0; }
+.tl-time { font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; text-align: right; padding-top: 1px; white-space: nowrap; }
+.tl-mark { width: 9px; height: 9px; margin: 4px auto 0; border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 2px var(--text-3); position: relative; z-index: 1; }
+.tl-item:not(:last-child)::after { content: ""; position: absolute; left: calc(92px + 8px + 7px); top: 16px; bottom: -6px; border-left: 1px solid var(--separator); }
+.tl-item.tone-bad .tl-mark { box-shadow: inset 0 0 0 2px var(--red); }
+.tl-item.tone-warn .tl-mark { box-shadow: inset 0 0 0 2px var(--orange); }
+.tl-item.tone-info .tl-mark { box-shadow: inset 0 0 0 2px var(--blue); }
+.tl-item.tone-ok .tl-mark { background: var(--green); box-shadow: inset 0 0 0 2px var(--green); }
+.tl-commit .tl-mark, .tl-deploy .tl-mark, .tl-fix-deploy .tl-mark { border-radius: 2.5px; }
+.tl-text { display: flex; flex-direction: column; min-width: 0; }
+.tl-title { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+.tl-title a { color: inherit; }
+.tl-title a:hover { color: var(--accent); }
+.tl-detail { font-size: 11.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.rollback { border-radius: 12px; background: var(--fill-2); }
+.rollback > summary { list-style: none; display: flex; align-items: center; gap: 6px; padding: 7px 10px; font-size: 12.5px; font-weight: 600; cursor: default; border-radius: 12px; }
+.rollback > summary:hover { background: var(--fill-2); }
+.rollback > summary .chev { margin-left: auto; }
+.rollback-body { display: flex; flex-direction: column; gap: 8px; padding: 0 10px 10px; font-size: 12px; color: var(--text-2); }
+.rollback-body p { margin: 0; line-height: 1.45; }
+.rollback-body .btn { align-self: flex-start; }
+.rollback-cmd { display: flex; gap: 6px; align-items: flex-start; }
+.rollback-cmd code { flex: 1; min-width: 0; font-size: 11px; line-height: 1.45; padding: 6px 8px; border-radius: 8px; background: var(--code-bg); color: var(--text); overflow-wrap: anywhere; box-shadow: inset 0 0 0 0.5px var(--hairline); }
+pre.postmortem { max-height: 60vh; font-size: 12px; }
+@media (max-width: 760px) {
+  .tl-item { grid-template-columns: 64px 14px minmax(0, 1fr); }
+  .tl-item:not(:last-child)::after { left: calc(64px + 8px + 7px); }
+}

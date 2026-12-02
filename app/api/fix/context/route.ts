@@ -5,6 +5,7 @@ import { demoHttp } from "@/lib/board/fixtures";
 import { buildContext } from "@/lib/fix/context";
 import { body, error, guard, json } from "@/lib/http";
 import { drafts } from "@/lib/triage/drafts";
+import { previousFix } from "@/lib/triage/history";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,7 @@ export async function POST(req: Request) {
       configFor,
       now,
       demo: DEMO,
+      previous: (item, related) => previousFix(item, undefined, related),
     });
     return json(pack);
   } catch (e) {

@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { FixState } from "@/lib/board/types";
 import type { ThreadView } from "@/lib/types";
 import { ToneGlyph } from "./Icons";
+import PostmortemSheet from "./PostmortemSheet";
 
 /** How a fix thread's state reads on the board, in the sidebar and in the thread. */
 export const FIX_LABEL: Record<FixState, { label: string; badge: string; tone: string; dot: string }> = {
@@ -24,6 +25,7 @@ function ago(t: number) {
 export default function VerifyBanner({ thread }: { thread: ThreadView }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [postmortem, setPostmortem] = useState(false);
   const v = thread.verify;
   if (!v) return null;
   const f = FIX_LABEL[v.state];
@@ -52,6 +54,12 @@ export default function VerifyBanner({ thread }: { thread: ThreadView }) {
           {busy ? "Reopening…" : "Continue fix"}
         </button>
       )}
+      {v.state === "fixed" && (
+        <button className="btn tinted sm" onClick={() => setPostmortem(true)}>
+          Write postmortem
+        </button>
+      )}
+      {postmortem && <PostmortemSheet threadId={thread.id} onClose={() => setPostmortem(false)} />}
     </div>
   );
 }

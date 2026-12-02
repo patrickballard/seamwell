@@ -165,3 +165,18 @@ export const IconCommit = (p: P) => (
     <path d="M2.5 10H7M13 10h4.5" />
   </Svg>
 );
+/** A clock with a turning arrow: seen before. */
+export const IconHistory = (p: P) => (
+  <Svg {...p}>
+    <path d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6" />
+    <path d="M3.5 3.5v3.2h3.2" />
+    <path d="M10 6.5V10l2.5 1.6" />
+  </Svg>
+);
+/** An arrow turning back: roll back. */
+export const IconUndo = (p: P) => (
+  <Svg {...p}>
+    <path d="M7 5 3.5 8.5 7 12" />
+    <path d="M3.5 8.5h8a4.5 4.5 0 0 1 0 9H9" />
+  </Svg>
+);

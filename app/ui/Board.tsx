@@ -1,12 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { TOOL } from "@/lib/board/catalog";
-import type { BoardData, InboxItem, Metric, ServiceId, ServiceSnapshot, WatchRow } from "@/lib/board/types";
+import type { BoardData, Fixability, InboxItem, Metric, SeenBefore, ServiceId, ServiceSnapshot, WatchRow } from "@/lib/board/types";
 import type { AgentInfo, ThreadView } from "@/lib/types";
+import { FIXABILITY_TEXT, fixabilityTip, seenText } from "@/lib/triage/display";
+import type { IncidentView } from "@/lib/triage/incident";
+import type { RollbackSuggestion } from "@/lib/triage/rollback";
+import type { TimelineEntry } from "@/lib/triage/timeline";
 import Connections from "./Connections";
 import FixDialog from "./FixDialog";
-import { IconCheck, IconChevronDown, IconCommit, IconExternal, IconPlug, IconPlus, IconRefresh, IconSliders, IconWrench, ToneGlyph } from "./Icons";
+import {
+  IconCheck,
+  IconChevron,
+  IconChevronDown,
+  IconCommit,
+  IconDoc,
+  IconExternal,
+  IconHistory,
+  IconPlug,
+  IconPlus,
+  IconRefresh,
+  IconSliders,
+  IconUndo,
+  IconWrench,
+  ToneGlyph,
+} from "./Icons";
+import PostmortemSheet from "./PostmortemSheet";
 import { brandStyle, Logo, SERVICE_NAME } from "./ServiceChip";
 import Spark from "./Spark";
 import StackSheet, { ToolPicker } from "./StackSheet";
@@ -26,47 +46,135 @@ const urgent = (i: InboxItem) => i.tone === "bad" || i.tone === "warn";
 
 // ---------- Incident ----------
 
-interface Incident {
-  top: InboxItem;
-  steps: InboxItem[];
-  /** Every problem in the incident, including later ones from a tool already in `steps`. */
-  all: InboxItem[];
-  tools: ServiceId[];
-  sha?: string;
-  commit?: string;
-  start: number;
-}
-
-/**
- * Problems in different tools that started together are usually one problem. The worst item anchors
- * it; anything urgent within three hours of it, or sharing its commit, joins it, along with the
- * production deploy that shipped just before. Shown only when at least two tools agree.
- */
-function findIncident(inbox: InboxItem[]): Incident | null {
-  const top = inbox.find((i) => i.tone === "bad");
-  if (!top) return null;
-  const WINDOW = 3 * 3_600_000;
-  const shas = new Set(inbox.filter((i) => urgent(i) && Math.abs(i.at - top.at) <= WINDOW).flatMap((i) => (i.refs?.sha ? [i.refs.sha] : [])));
-  // Serious problems in the window, plus anything pointing at the same commit. Warnings in the
-  // window alone are usually unrelated noise, so they stay in the inbox but out of the story.
-  const related = inbox.filter(
-    (i) => (i.tone === "bad" && Math.abs(i.at - top.at) <= WINDOW) || (urgent(i) && !!i.refs?.sha && shas.has(i.refs.sha)),
+/** "Seen before: fixed 12 Nov in <thread> (PR #12). Came back 1 time since." */
+function SeenLine({ seen, className }: { seen: SeenBefore; className: string }) {
+  const { lead, tail } = seenText(seen);
+  return (
+    <div className={className} title={seen.why}>
+      <IconHistory size={12} />
+      <span>
+        {lead} <a href={`#${seen.threadId}`}>{seen.title}</a>
+        {seen.pr && (
+          <>
+            {" "}
+            (
+            <a href={seen.pr.url} target="_blank" rel="noreferrer">
+              PR #{seen.pr.number}
+            </a>
+            )
+          </>
+        )}
+        .{tail}
+      </span>
+    </div>
   );
-  const deploy = inbox
-    .filter((i) => i.kind?.endsWith(".live") && i.at <= top.at + WINDOW && top.at - i.at <= 24 * 3_600_000)
-    .sort((a, b) => b.at - a.at)[0];
-  const all = [...(deploy ? [deploy] : []), ...related].sort((a, b) => a.at - b.at);
-  const tools = [...new Set(all.map((s) => s.service))];
-  if (tools.length < 2) return null;
-  // One step per tool (its first sign of trouble), so the story reads as a sequence of tools.
-  const seen = new Set<ServiceId>();
-  const steps = all.filter((s) => !seen.has(s.service) && seen.add(s.service));
-  const sha = deploy?.refs?.sha ?? related.find((i) => i.refs?.sha)?.refs?.sha;
-  const commit = deploy?.detail?.split(" · ")[0];
-  return { top, steps, all, tools, sha, commit, start: all[0].at };
 }
 
-function IncidentCard({ inc, onFix }: { inc: Incident; onFix: (i: InboxItem) => void }) {
+function FixabilityChip({ f }: { f: Fixability }) {
+  return (
+    <span className={`fix-chip ${f.label}`} title={fixabilityTip(f)} tabIndex={0} aria-label={`${FIXABILITY_TEXT[f.label]}, ${f.score} of 100. ${f.reasons.map((r) => r.text).join(". ")}`}>
+      <span className="fix-dot" aria-hidden="true" />
+      {FIXABILITY_TEXT[f.label]}
+    </span>
+  );
+}
+
+function clock(t: number) {
+  const d = new Date(t);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+}
+
+function Timeline({ entries }: { entries: TimelineEntry[] }) {
+  if (!entries.length) return null;
+  return (
+    <details className="think timeline">
+      <summary>
+        <IconChevron size={12} className="chev" />
+        <span>Timeline</span>
+        <span className="muted" style={{ marginLeft: "auto", fontSize: 12 }}>
+          {entries.length} events
+        </span>
+      </summary>
+      <ol className="tl">
+        {entries.map((e, k) => (
+          <li key={`${e.kind}-${e.at}-${k}`} className={`tl-item tl-${e.kind} tone-${e.tone ?? "neutral"}`}>
+            <time className="tl-time" dateTime={new Date(e.at).toISOString()}>
+              {clock(e.at)}
+            </time>
+            <span className="tl-mark" aria-hidden="true" />
+            <span className="tl-text">
+              <span className="tl-title">
+                {e.service && <Logo id={e.service} size={14} />}
+                {e.href ? (
+                  <a href={e.href} {...(e.href.startsWith("#") ? {} : { target: "_blank", rel: "noreferrer" })}>
+                    {e.title}
+                  </a>
+                ) : (
+                  e.title
+                )}
+              </span>
+              {e.detail && <span className="tl-detail">{e.detail}</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function Rollback({ r }: { r: RollbackSuggestion }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(r.command);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1200);
+    } catch {}
+  }
+  return (
+    <details className="rollback">
+      <summary>
+        <IconUndo size={13} /> Roll back instead?
+        <IconChevron size={11} className="chev" />
+      </summary>
+      <div className="rollback-body">
+        <p>
+          The suspect commit went live in a {r.providerName} deploy.{" "}
+          {r.target ? (
+            <>
+              Putting the previous one back (<span className="mono">{r.target.sha?.slice(0, 7) ?? r.target.id.slice(0, 10)}</span>
+              {r.target.message ? `, ${r.target.message}` : ""}, {ago(r.target.at)}) stops the damage while the fix is made.
+            </>
+          ) : (
+            <>Seamwell couldn&apos;t see an earlier good deploy, so pick one in {r.providerName}.</>
+          )}
+        </p>
+        {r.href && (
+          <a className="btn sm" href={r.href} target="_blank" rel="noreferrer">
+            {r.button} in {r.providerName} <IconExternal size={11} />
+          </a>
+        )}
+        <div className="rollback-cmd">
+          <code className="mono">{r.command}</code>
+          <button type="button" className="btn sm" onClick={copy}>
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
+        <span className="incident-note">
+          {r.via === "API" ? `${r.providerName} has no rollback command, so this calls its API. ` : ""}
+          Seamwell never runs it. {r.caveat}{" "}
+          <a href={r.docsUrl} target="_blank" rel="noreferrer">
+            Docs
+          </a>
+        </span>
+      </div>
+    </details>
+  );
+}
+
+function IncidentCard({ inc, onFix }: { inc: IncidentView; onFix: (i: InboxItem) => void }) {
+  const [postmortem, setPostmortem] = useState(false);
   const problems = inc.all.filter(urgent);
   const MAX = 6;
   const shown = inc.steps.slice(0, MAX);
@@ -86,6 +194,7 @@ function IncidentCard({ inc, onFix }: { inc: Incident; onFix: (i: InboxItem) => 
           Worst: <b>{inc.top.title}</b>
           {inc.top.impact?.reason && <span className="badge red">{inc.top.impact.reason}</span>}
         </p>
+        {inc.seen && <SeenLine seen={inc.seen} className="seen incident-seen" />}
         <ol className="chain">
           {shown.map((s) => (
             <li key={`${s.service}-${s.id}`} className={`step tone-${s.tone}`} title={s.title}>
@@ -100,6 +209,7 @@ function IncidentCard({ inc, onFix }: { inc: Incident; onFix: (i: InboxItem) => 
           ))}
           {more > 0 && <li className="step more">+{more} more</li>}
         </ol>
+        <Timeline entries={inc.timeline} />
       </div>
       <aside className="incident-side">
         {inc.sha && (
@@ -111,13 +221,18 @@ function IncidentCard({ inc, onFix }: { inc: Incident; onFix: (i: InboxItem) => 
             {inc.commit && <div className="suspect-msg">{inc.commit}</div>}
           </div>
         )}
+        {inc.rollback && <Rollback r={inc.rollback} />}
         <button className="btn primary lg" onClick={() => onFix(inc.top)}>
           <IconWrench size={14} /> Fix with agent…
+        </button>
+        <button className="btn" onClick={() => setPostmortem(true)}>
+          <IconDoc size={13} /> Write postmortem
         </button>
         <span className="incident-note">
           {inc.top.draft === "ready" ? "Evidence from every tool is gathered. Nothing runs until you press Start." : "Seamwell gathers the evidence from every tool first."}
         </span>
       </aside>
+      {postmortem && <PostmortemSheet onClose={() => setPostmortem(false)} />}
     </section>
   );
 }
@@ -201,6 +316,7 @@ function Inbox({ items, watching, onFix }: { items: InboxItem[]; watching: Watch
               </a>
               <span className="row-when">{short(i.at)}</span>
               {i.detail && <div className="row-detail">{i.detail}</div>}
+              {i.seen && <SeenLine seen={i.seen} className="seen row-seen" />}
               <div className="row-foot">
                 <span className="row-src">
                   {SERVICE_NAME[i.service]}
@@ -211,6 +327,7 @@ function Inbox({ items, watching, onFix }: { items: InboxItem[]; watching: Watch
                     {i.impact.reason}
                   </span>
                 )}
+                {i.fixability && urgent(i) && (!i.fix || i.fix.state === "still") && <FixabilityChip f={i.fixability} />}
                 {i.fix && <FixBadge fix={i.fix} />}
                 {!i.fix && i.draft === "ready" && (
                   <span className="badge green" title="The evidence is gathered. Nothing runs until you press Start.">
@@ -394,7 +511,7 @@ export default function Board({ agents, onThreadCreated }: { agents: AgentInfo[]
     if (prefs) load();
   }, [stackKey, load]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const incident = useMemo(() => (data ? findIncident(data.inbox) : null), [data]);
+  const incident = data?.incident ?? null;
   const updated = data?.snapshots.length ? Math.min(...data.snapshots.map((s) => s.fetchedAt)) : null;
   const stack = data?.stack ?? [];
   const bySvc = new Map(data?.snapshots.map((s) => [s.service, s]) ?? []);
