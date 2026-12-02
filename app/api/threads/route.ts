@@ -6,6 +6,7 @@ import { board, CONNECTORS, configFor } from "@/lib/board/service";
 import type { ServiceId } from "@/lib/board/types";
 import { createWorktree, currentBranch, repoRoot } from "@/lib/git";
 import { body, error, guard, json } from "@/lib/http";
+import { ensureWatcher } from "@/lib/pr-watch";
 import { startThread, view } from "@/lib/runtime";
 import { listThreads, listWatched, putThread, WORKTREES_DIR } from "@/lib/store";
 import type { AgentId, PermissionMode, Thread, ThreadSource } from "@/lib/types";
@@ -15,7 +16,11 @@ export const dynamic = "force-dynamic";
 
 /** Open threads, then archived ones whose fix is still being checked (or was confirmed this week). */
 export async function GET(req: Request) {
-  return guard(req) ?? json([...listThreads(), ...listWatched()].map(view));
+  const blocked = guard(req);
+  if (blocked) return blocked;
+  // Watch PR runs on the server. The sidebar polls this list, so this starts it again after a restart.
+  ensureWatcher(new URL(req.url).origin);
+  return json([...listThreads(), ...listWatched()].map(view));
 }
 
 /** Records what the item was, so the fix can be checked later even after the item leaves the inbox. */

@@ -4,6 +4,7 @@
 //   "slow"            waits 60s before finishing (for Stop tests)
 //   "needs-approval"  asks Seamwell's approval tool for permission to run `npm test`, the way
 //                     Claude Code does with --permission-prompt-tool, and reports the decision
+// With --resume <id> --fork-session it reports the new session as "<id>-fork".
 const fs = require("fs");
 
 const args = process.argv.slice(2);
@@ -37,7 +38,10 @@ async function askApproval(input) {
 let prompt = "";
 process.stdin.on("data", (d) => (prompt += d));
 process.stdin.on("end", async () => {
-  const out = (o) => console.log(JSON.stringify({ session_id: "fake-session", ...o }));
+  // --fork-session: resume the given session under a new id, as Claude Code does.
+  const forked = args.includes("--fork-session") && arg("--resume");
+  const session = forked ? `${arg("--resume")}-fork` : "fake-session";
+  const out = (o) => console.log(JSON.stringify({ session_id: session, ...o }));
   out({ type: "system", subtype: "init", model: "fake-model" });
   out({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Write", input: { file_path: "fake.txt" } }] } });
   fs.appendFileSync("fake.txt", `prompt: ${prompt}\n`);
@@ -52,7 +56,7 @@ process.stdin.on("end", async () => {
     }
   }
   if (prompt.includes("slow")) await new Promise((r) => setTimeout(r, 60000));
-  const resumed = args.includes("--resume") ? " (resumed)" : "";
+  const resumed = forked ? ` (forked from ${arg("--resume")})` : args.includes("--resume") ? " (resumed)" : "";
   out({ type: "assistant", message: { content: [{ type: "text", text: `Done${resumed}.${note}` }] } });
   out({ type: "result", subtype: "success", total_cost_usd: 0.01, duration_ms: 5 });
 });

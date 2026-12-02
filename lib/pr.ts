@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { binPath } from "./agents";
 import { LABEL, fence } from "./fix/context";
 import { git, snapshotWorktree } from "./git";
-import type { CheckState, CiCheck, CiStatus, PullRequest, Thread, ThreadEvent } from "./types";
+import type { CheckState, CiCheck, CiStatus, MergeMethod, PullRequest, Thread, ThreadEvent } from "./types";
 
 /**
  * Pull requests for threads: commit the worktree, push the thread's branch to `origin`, and open
@@ -327,20 +327,100 @@ export function summarizeChecks(rollup: any[]): CiStatus {
 export interface PrStatus {
   state: PullRequest["state"];
   ci: CiStatus;
+  head?: string;
+  autoMerge?: PullRequest["autoMerge"];
 }
 
-/** Asks GitHub for the PR's state and checks. On failure, keeps the last answer and adds the error. */
+const METHODS: readonly MergeMethod[] = ["squash", "merge", "rebase"];
+export const isMergeMethod = (v: unknown): v is MergeMethod => typeof v === "string" && (METHODS as readonly string[]).includes(v);
+
+/** Asks GitHub for the PR's state, checks, head commit and auto-merge. On failure, keeps the last answer and adds the error. */
 export async function fetchStatus(pr: PullRequest, cwd: string, run: Gh = gh): Promise<PrStatus> {
-  const r = await run(["pr", "view", String(pr.number), "--repo", pr.repo, "--json", "state,statusCheckRollup"], { cwd });
-  const stale = (error: string): PrStatus => ({ state: pr.state, ci: { ...(pr.ci ?? { state: "none", checks: [] }), error } });
+  const r = await run(["pr", "view", String(pr.number), "--repo", pr.repo, "--json", "state,statusCheckRollup,headRefOid,autoMergeRequest"], { cwd });
+  const stale = (error: string): PrStatus => ({
+    state: pr.state,
+    ci: { ...(pr.ci ?? { state: "none", checks: [] }), error },
+    head: pr.head,
+    autoMerge: pr.autoMerge,
+  });
   if (r.code !== 0) return stale(tail(r.stderr, 300) || `gh exited with code ${r.code}`);
   try {
     const j = JSON.parse(r.stdout);
     const s = String(j.state ?? "").toLowerCase();
-    return { state: s === "merged" || s === "closed" ? s : "open", ci: summarizeChecks(j.statusCheckRollup) };
+    const method = String(j.autoMergeRequest?.mergeMethod ?? "").toLowerCase();
+    return {
+      state: s === "merged" || s === "closed" ? s : "open",
+      ci: summarizeChecks(j.statusCheckRollup),
+      head: typeof j.headRefOid === "string" ? j.headRefOid : undefined,
+      autoMerge: j.autoMergeRequest ? { method: isMergeMethod(method) ? method : undefined } : null,
+    };
   } catch {
     return stale("gh returned something unexpected.");
   }
+}
+
+/* ---------- Merging ---------- */
+
+/**
+ * `gh pr merge` arguments. Never `--admin` (which bypasses branch protection) and never deletes
+ * the branch. `head` pins the merge to the commit Seamwell pushed: if anyone pushed since, GitHub refuses.
+ */
+export function mergeArgs(pr: Pick<PullRequest, "number" | "repo">, method: MergeMethod, opts: { auto?: boolean; head?: string } = {}): string[] {
+  if (!isMergeMethod(method)) throw new PrError("Choose squash, merge or rebase.");
+  const args = ["pr", "merge", String(pr.number), "--repo", pr.repo, `--${method}`];
+  if (opts.auto) args.push("--auto");
+  if (opts.head) args.push("--match-head-commit", opts.head);
+  return args;
+}
+
+/** Turns gh's merge errors into what to do next. */
+export function mergeError(stderr: string, code: number, base = "the base branch"): string {
+  const msg = tail(stderr, 400);
+  if (code === 127) return "The GitHub CLI (gh) isn't installed, so Seamwell can't merge. Merge the pull request on GitHub.";
+  if (/auto.?merge.{0,40}(not allowed|isn't allowed|not enabled|disabled|turned off)|enablePullRequestAutoMerge/i.test(msg)) {
+    return "Auto-merge is turned off for this repository. Someone with admin access can turn it on in the repository's settings (General, then Pull Requests, then Allow auto-merge). Or merge once the checks pass.";
+  }
+  if (/clean status/i.test(msg)) return "The checks have already passed, so there's nothing to wait for. Use Merge instead.";
+  if (/head branch was modified|match-head-commit|expected head/i.test(msg)) {
+    return "The pull request has commits Seamwell hasn't seen, so it wasn't merged. Check them on GitHub first.";
+  }
+  if (/protect|policy|required status|review(s)? (is |are )?required|approving review/i.test(msg)) {
+    return `The rules on ${base} don't allow this merge yet (${msg}). Seamwell never bypasses them. Use Merge when ready, or get the reviews they need.`;
+  }
+  if (/conflict|cannot be cleanly created|dirty/i.test(msg)) {
+    return `GitHub can't merge this pull request because it conflicts with ${base}. Ask the agent to bring in ${base} and fix the conflicts, then push.`;
+  }
+  return `gh couldn't merge the pull request: ${msg || `exit code ${code}`}`;
+}
+
+/** The commit Seamwell last pushed for this branch, from the remote-tracking ref the push updated. */
+export async function pushedHead(t: Thread): Promise<string | undefined> {
+  try {
+    return (await git(t.repoPath, ["rev-parse", "--verify", "-q", `refs/remotes/origin/${t.branch}^{commit}`])).trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Merges the pull request now, or turns on auto-merge (`auto`) so GitHub merges it once its checks
+ * and reviews pass. Never forces or bypasses branch protection.
+ */
+export async function mergePr(t: Thread, method: MergeMethod, auto: boolean, run: Gh = gh): Promise<{ merged: boolean }> {
+  const pr = t.pr;
+  if (!pr || pr.state !== "open") throw new PrError("There's no open pull request to merge.", 409);
+  const cwd = fs.existsSync(t.worktreePath) ? t.worktreePath : t.repoPath;
+  const r = await run(mergeArgs(pr, method, { auto, head: await pushedHead(t) }), { cwd });
+  if (r.code !== 0) throw new PrError(mergeError(r.stderr || r.stdout, r.code, pr.base), 409);
+  return { merged: !auto };
+}
+
+/** Turns auto-merge off again. */
+export async function cancelAutoMerge(t: Thread, run: Gh = gh): Promise<void> {
+  const pr = t.pr;
+  if (!pr || pr.state !== "open") throw new PrError("There's no open pull request.", 409);
+  const r = await run(["pr", "merge", String(pr.number), "--repo", pr.repo, "--disable-auto"], { cwd: fs.existsSync(t.worktreePath) ? t.worktreePath : t.repoPath });
+  if (r.code !== 0) throw new PrError(`gh couldn't turn auto-merge off: ${tail(r.stderr, 300) || `exit code ${r.code}`}`, 409);
 }
 
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g; // eslint-disable-line no-control-regex

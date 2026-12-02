@@ -39,18 +39,39 @@ interface Actions {
   remove(path: string, key: string): void;
 }
 
+/** A turn the diff can be scoped to: the user message that started it. */
+export interface DiffTurn {
+  seq: number;
+  label: string;
+}
+
+/** "thread": since the thread started. "last": since the latest checkpoint. "uncommitted": since HEAD. A number: that one turn. */
+type Scope = "thread" | "last" | "uncommitted" | number;
+
+const SCOPE_NOTE: Record<string, string> = {
+  thread: "against the thread's starting commit",
+  last: "since the start of the last turn",
+  uncommitted: "not yet committed",
+};
+
 /** Re-fetches whenever `version` changes, e.g. each time the agent finishes a turn. */
 export default function DiffView({
   id,
   version,
   running,
   onSent,
+  turns = [],
 }: {
   id: string;
   version: number;
   running: boolean;
   onSent: () => void;
+  /** Turns with a checkpoint, oldest first. */
+  turns?: DiffTurn[];
 }) {
+  const [scope, setScope] = useState<Scope>("thread");
+  // An earlier turn's diff ends at a later checkpoint, not the current files, so its line numbers can't anchor comments.
+  const readOnly = typeof scope === "number" && scope !== turns[turns.length - 1]?.seq;
   const [stats, setStats] = useState<DiffFile[]>([]);
   const [files, setFiles] = useState<PatchFile[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "removed" | "error">("loading");
@@ -61,7 +82,8 @@ export default function DiffView({
   const [sendErr, setSendErr] = useState("");
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/threads/${id}/diff`);
+    const q = typeof scope === "number" ? `scope=turn&seq=${scope}` : `scope=${scope}`;
+    const res = await fetch(`/api/threads/${id}/diff?${q}`);
     const data = await res.json();
     if (!res.ok) {
       setErr(data.error ?? "Couldn't read the diff.");
@@ -71,7 +93,7 @@ export default function DiffView({
     setStats(data.files);
     setFiles(parsePatch(data.patch));
     setState(data.removed ? "removed" : "ready");
-  }, [id]);
+  }, [id, scope]);
 
   useEffect(() => {
     load();
@@ -113,8 +135,8 @@ export default function DiffView({
         const a = anchorOf(l);
         if (a) present.add(commentKey({ ...a, path: f.path }));
       }
-    return state === "ready" ? all.filter((c) => !present.has(commentKey(c))) : [];
-  }, [files, all, state]);
+    return state === "ready" && !readOnly ? all.filter((c) => !present.has(commentKey(c))) : [];
+  }, [files, all, state, readOnly]);
 
   async function send() {
     const prompt = composeReview(all);
@@ -141,6 +163,7 @@ export default function DiffView({
     }
   }
 
+  const turnIndex = typeof scope === "number" ? turns.findIndex((t) => t.seq === scope) : -1;
   const added = stats.reduce((n, f) => n + f.added, 0);
   const removed = stats.reduce((n, f) => n + f.removed, 0);
   const n = all.length;
@@ -156,13 +179,44 @@ export default function DiffView({
             (files.length ? (
               <>
                 {files.length} file{files.length === 1 ? "" : "s"} changed · <span className="add">+{added}</span>{" "}
-                <span className="del">−{removed}</span> against the thread&apos;s starting commit
+                <span className="del">−{removed}</span>{" "}
+                {typeof scope === "number" ? `in turn ${turnIndex + 1}` : SCOPE_NOTE[scope]}
               </>
-            ) : (
+            ) : scope === "thread" ? (
               "No changes yet."
+            ) : (
+              "No changes in this view."
             ))}
         </span>
         <div className="actions">
+          <div className="seg" role="tablist" aria-label="Which changes to show">
+            {(["thread", "last", "uncommitted"] as const).map((s) => (
+              <button
+                key={s}
+                role="tab"
+                aria-selected={scope === s}
+                disabled={s === "last" && !turns.length}
+                onClick={() => setScope(s)}
+              >
+                {s === "thread" ? "Whole thread" : s === "last" ? "Last turn" : "Uncommitted"}
+              </button>
+            ))}
+          </div>
+          {turns.length > 1 && (
+            <select
+              className="scope-turn"
+              aria-label="Show one turn"
+              value={typeof scope === "number" ? String(scope) : ""}
+              onChange={(e) => e.target.value && setScope(Number(e.target.value))}
+            >
+              <option value="">One turn…</option>
+              {turns.map((t, i) => (
+                <option key={t.seq} value={t.seq}>
+                  {`Turn ${i + 1}: ${t.label}`}
+                </option>
+              ))}
+            </select>
+          )}
           {sendErr && <span className="form-error">{sendErr}</span>}
           <button className="btn sm" onClick={load}>
             Refresh
@@ -179,8 +233,11 @@ export default function DiffView({
           )}
         </div>
       </div>
-      {state === "ready" && files.length > 0 && n === 0 && (
+      {state === "ready" && files.length > 0 && n === 0 && !readOnly && (
         <p className="diff-tip">Hover a line and click + to comment. Comments go to the agent together as one message.</p>
+      )}
+      {state === "ready" && readOnly && (
+        <p className="diff-tip">An earlier turn&apos;s lines may have moved since, so comments are off here. Pick Whole thread or Last turn to comment.</p>
       )}
 
       {orphans.length > 0 && (
@@ -202,6 +259,7 @@ export default function DiffView({
           comments={drafts[f.path]}
           editingKey={editing?.path === f.path ? editing.key : null}
           actions={actions}
+          readOnly={readOnly}
         />
       ))}
     </div>
@@ -216,15 +274,18 @@ const FileBlock = memo(function FileBlock({
   comments,
   editingKey,
   actions,
+  readOnly,
 }: {
   file: PatchFile;
   stat?: DiffFile;
   comments?: Record<string, ReviewComment>;
   editingKey: string | null;
   actions: Actions;
+  /** Line numbers here aren't the current file's, so there are no comments. */
+  readOnly?: boolean;
 }) {
   const [open, setOpen] = useState(file.lines.length < COLLAPSE_AT);
-  const count = comments ? Object.keys(comments).length : 0;
+  const count = comments && !readOnly ? Object.keys(comments).length : 0;
   return (
     <details className="diff-file" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
@@ -243,7 +304,7 @@ const FileBlock = memo(function FileBlock({
       {open && (
         <div className="diff-lines">
           {file.lines.map((l, i) => {
-            const a = anchorOf(l);
+            const a = readOnly ? null : anchorOf(l);
             const key = a ? commentKey({ ...a, path: file.path }) : "";
             return (
               <Line

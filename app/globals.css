@@ -400,6 +400,14 @@ a.icon-btn { color: var(--text); text-decoration: none; }
 .feed { max-width: 760px; margin: 0 auto; padding: 22px 24px 140px; display: flex; flex-direction: column; gap: 12px; }
 .bubble { align-self: flex-end; max-width: 78%; background: var(--accent); color: #fff; padding: 8px 13px; border-radius: 18px 18px 6px 18px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .bubble.long { max-height: 220px; overflow: auto; }
+/* A user message and its checkpoint action. The action shows on hover, or while confirming. */
+.turn { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.turn-actions { display: flex; justify-content: flex-end; max-width: 100%; opacity: 0; transition: opacity 0.12s; }
+.turn:hover .turn-actions, .turn-actions:focus-within, .turn-actions.on { opacity: 1; }
+.turn-actions .btn.plain { color: var(--text-2); }
+.turn-actions .confirm { flex-wrap: wrap; border-radius: 14px; }
+.note .btn.sm, .note .confirm { margin-left: 4px; }
+@media (hover: none) { .turn-actions { opacity: 1; } }
 .msg { font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .verify { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; background: var(--fill-2); }
 .verify.fixed { background: color-mix(in srgb, var(--green) 10%, transparent); }
@@ -458,6 +466,9 @@ pre { margin: 0; font: 12px/1.55 var(--mono); background: var(--code-bg); border
 .diff-bar .actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .diff-summary { font-size: 12.5px; }
 .diff-tip { margin: -4px 0 0; font-size: 12px; color: var(--text-3); }
+.diff-bar .seg button:disabled { opacity: 0.45; }
+select.scope-turn { height: 28px; max-width: 220px; padding: 0 8px; border: 0; border-radius: 9px; background: var(--fill); font-size: 12px; text-overflow: ellipsis; }
+select.scope-turn:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 .diff-lines { font: 12px/1.6 var(--mono); overflow-x: auto; padding-bottom: 2px; }
 .dl { display: flex; white-space: pre; min-width: max-content; }
 .dl-num { flex: none; width: 4.5ch; padding-right: 1ch; text-align: right; color: var(--text-3); user-select: none; -webkit-user-select: none; }

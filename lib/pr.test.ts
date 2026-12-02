@@ -14,6 +14,10 @@ import {
   fixCiPrompt,
   ghRepo,
   hasUnpushed,
+  isMergeMethod,
+  mergeArgs,
+  mergeError,
+  mergePr,
   parseRemote,
   prBody,
   publish,
@@ -266,7 +270,7 @@ test("CI status and the Fix CI prompt come from gh", async () => {
   const s = await fetchStatus(pr, "/", gh.run);
   assert.equal(s.state, "open");
   assert.equal(s.ci.state, "failing");
-  assert.deepEqual(gh.calls[0].args, ["pr", "view", "7", "--repo", "acme/app", "--json", "state,statusCheckRollup"]);
+  assert.deepEqual(gh.calls[0].args, ["pr", "view", "7", "--repo", "acme/app", "--json", "state,statusCheckRollup,headRefOid,autoMergeRequest"]);
 
   const prompt = await fixCiPrompt(pr, s.ci.checks.filter((c) => c.state === "fail"), "/", gh.run);
   assert.match(prompt, /CI is failing on this branch's pull request \(#7/);
@@ -284,4 +288,57 @@ test("CI status and the Fix CI prompt come from gh", async () => {
 
   const merged = await fetchStatus(pr, "/", fakeGh({ replies: { "pr view": { stdout: JSON.stringify({ state: "MERGED", statusCheckRollup: [] }) } } }).run);
   assert.equal(merged.state, "merged");
+});
+
+/* ---------- merging ---------- */
+
+test("merge arguments: the chosen method, --auto when asked, pinned to the pushed commit, never --admin", () => {
+  const pr = { number: 7, repo: "acme/app" };
+  assert.deepEqual(mergeArgs(pr, "squash"), ["pr", "merge", "7", "--repo", "acme/app", "--squash"]);
+  assert.deepEqual(mergeArgs(pr, "rebase", { auto: true, head: "abc123" }), ["pr", "merge", "7", "--repo", "acme/app", "--rebase", "--auto", "--match-head-commit", "abc123"]);
+  assert.deepEqual(mergeArgs(pr, "merge").slice(-1), ["--merge"]);
+  for (const m of ["squash", "merge", "rebase"] as const) {
+    const args = mergeArgs(pr, m, { auto: true, head: "x" });
+    assert.ok(!args.includes("--admin") && !args.includes("--delete-branch") && !args.some((a) => /force/.test(a)), m);
+  }
+  assert.throws(() => mergeArgs(pr, "admin" as never), /squash, merge or rebase/);
+  assert.ok(isMergeMethod("squash") && !isMergeMethod("fast-forward"));
+});
+
+test("merge errors become plain next steps", () => {
+  assert.match(mergeError("GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)", 1), /Auto-merge is turned off for this repository/);
+  assert.match(mergeError("X Pull request acme/app#7 is not mergeable: the base branch policy prohibits the merge.", 1, "main"), /rules on main .* never bypasses/);
+  assert.match(mergeError("X Pull request #7 is not mergeable: the merge commit cannot be cleanly created.", 1, "main"), /conflicts with main/);
+  assert.match(mergeError("GraphQL: Pull request is in clean status", 1), /Use Merge instead/);
+  assert.match(mergeError("Head branch was modified. Review and try the merge again.", 1), /commits Seamwell hasn't seen/);
+  assert.match(mergeError("", 127), /isn't installed/);
+  assert.match(mergeError("boom", 1), /gh couldn't merge the pull request: boom/);
+});
+
+test("mergePr pins the merge to what was pushed and reports gh's refusal", async () => {
+  const { repo } = setup();
+  const t = await thread(repo);
+  fs.writeFileSync(path.join(t.worktreePath, "a.txt"), "a\n");
+  const res = await publish(t, { title: "x", body: "" }, fakeGh().run);
+  const opened = { ...t, pr: res.pr! };
+  const pushed = sh(repo, "rev-parse", `refs/remotes/origin/${t.branch}`);
+
+  const ok = fakeGh({ replies: { "pr merge": { stdout: "" } } });
+  assert.deepEqual(await mergePr(opened, "squash", false, ok.run), { merged: true });
+  assert.deepEqual(ok.calls[0].args, ["pr", "merge", "7", "--repo", "github.pb.test/acme/app", "--squash", "--match-head-commit", pushed]);
+
+  const auto = fakeGh({ replies: { "pr merge": { code: 1, stderr: "GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)" } } });
+  await assert.rejects(mergePr(opened, "merge", true, auto.run), (e: PrError) => e.status === 409 && /Auto-merge is turned off/.test(e.message));
+  assert.ok(auto.calls[0].args.includes("--auto"));
+
+  await assert.rejects(mergePr({ ...opened, pr: { ...opened.pr, state: "merged" } }, "squash", false, ok.run), /no open pull request/);
+});
+
+test("PR status reads the head commit and auto-merge", async () => {
+  const pr = { url: "https://github.com/acme/app/pull/7", number: 7, repo: "acme/app", state: "open" as const };
+  const reply = (j: object) => fakeGh({ replies: { "pr view": { stdout: JSON.stringify({ state: "OPEN", statusCheckRollup: [], ...j }) } } }).run;
+  const s = await fetchStatus(pr, "/", reply({ headRefOid: "abc", autoMergeRequest: { mergeMethod: "SQUASH" } }));
+  assert.equal(s.head, "abc");
+  assert.deepEqual(s.autoMerge, { method: "squash" });
+  assert.equal((await fetchStatus(pr, "/", reply({ autoMergeRequest: null }))).autoMerge, null);
 });

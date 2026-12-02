@@ -3,9 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PullRequest, ThreadEvent, ThreadView } from "@/lib/types";
 import DiffView from "./DiffView";
-import { IconArchive, IconArrowUp, IconBranch, IconChevron, IconPullRequest, IconStop, IconWrench, ToneGlyph } from "./Icons";
+import ForkSheet from "./ForkSheet";
+import { IconArchive, IconArrowUp, IconBranch, IconCheck, IconChevron, IconPullRequest, IconStop, IconWrench, ToneGlyph } from "./Icons";
 import Markdown from "./Markdown";
+import MergeSheet from "./MergeSheet";
 import PrSheet from "./PrSheet";
+import WatchSheet from "./WatchSheet";
 import { Logo, SERVICE_NAME } from "./ServiceChip";
 import VerifyBanner from "./VerifyBanner";
 
@@ -23,7 +26,34 @@ const PERMISSION_LABEL: Record<string, string> = { edits: "Edits only", ask: "As
 const MAX_OUTPUT = 6000;
 const PR_POLL_MS = 60_000;
 
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** The PR chip's label plus what else is going on: review comments waiting, auto-merge. */
 function prChip(pr: PullRequest): { cls: string; dot: string; label: string; title: string } {
+  const c = ciChip(pr);
+  if (pr.state !== "open") return c;
+  const extra: string[] = [];
+  const pending = pr.comments?.pending.length ?? 0;
+  if (pending) extra.push(plural(pending, "comment"));
+  if (pr.autoMerge) extra.push("merges when ready");
+  const note = pr.comments?.error ? `\nCouldn't read review comments: ${pr.comments.error}` : "";
+  return { ...c, label: [c.label, ...extra].join(" · "), title: c.title + note };
+}
+
+/** Watch PR's state, for its chip. */
+function watchChip(t: ThreadView): { label: string; title: string; dot: string } {
+  const w = t.watch;
+  if (!w?.on) {
+    return w?.stopped
+      ? { label: "Watch stopped", title: w.stopped, dot: "warn" }
+      : { label: "Watch PR", title: "Send new CI failures and review comments to the agent automatically", dot: "" };
+  }
+  const n = `${w.attempts} of 3 automatic attempts used`;
+  if (w.busy) return { label: w.busy === "ci" ? "Watching · fixing CI" : "Watching · addressing comments", title: n, dot: "running" };
+  return { label: "Watching", title: `${n}${w.autoPush ? ". Pushes fixes automatically." : ""}`, dot: "ok" };
+}
+
+function ciChip(pr: PullRequest): { cls: string; dot: string; label: string; title: string } {
   if (pr.state === "merged") return { cls: "ci-merged", dot: "info", label: "Merged", title: "Merged" };
   if (pr.state === "closed") return { cls: "", dot: "", label: "Closed", title: "Closed without merging" };
   const ci = pr.ci;
@@ -85,6 +115,11 @@ export default function ThreadPane({
   const [unpushed, setUnpushed] = useState(false);
   const [prVersion, setPrVersion] = useState(0);
   const [fixing, setFixing] = useState(false);
+  const [addressing, setAddressing] = useState(false);
+  const [sheet, setSheet] = useState<"" | "fork" | "merge" | "watch">("");
+  /** The user message whose "Restore files" is waiting for confirmation, or "undo". */
+  const [confirmRestore, setConfirmRestore] = useState<number | "undo" | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const wasRunning = useRef(false);
@@ -199,6 +234,34 @@ export default function ThreadPane({
     } else setErr((await res.json()).error ?? "Couldn't send the CI failures to the agent.");
   }
 
+  async function addressComments() {
+    setErr("");
+    setAddressing(true);
+    const res = await fetch(`/api/threads/${id}/pr/comments`, { method: "POST" });
+    setAddressing(false);
+    if (res.ok) {
+      pinned.current = true;
+      setTab("activity");
+    } else setErr((await res.json()).error ?? "Couldn't send the review comments to the agent.");
+  }
+
+  async function restore(target: number | "undo") {
+    setErr("");
+    setRestoring(true);
+    const res = await fetch(`/api/threads/${id}/restore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(target === "undo" ? { undo: true } : { seq: target }),
+    });
+    setRestoring(false);
+    setConfirmRestore(null);
+    if (res.ok) {
+      pinned.current = true;
+      setDiffVersion((v) => v + 1);
+      setPrVersion((v) => v + 1);
+    } else setErr((await res.json()).error ?? "Couldn't restore the files.");
+  }
+
   function copyChip(label: string, text: string) {
     void copy(text);
     setCopied(label);
@@ -225,8 +288,28 @@ export default function ThreadPane({
           ? "archived"
           : thread.status;
 
+  const checkpointSeqs = new Set((thread.checkpoints ?? []).map((c) => c.seq));
+  const canRestore = !thread.archived && !thread.running;
+  const pendingComments = thread.pr?.state === "open" ? (thread.pr.comments?.pending.length ?? 0) : 0;
+  const diffTurns = (thread.checkpoints ?? []).map((c) => {
+    const text = events.find((e) => e.seq === c.seq)?.text?.split("\n")[0].trim() ?? "";
+    return { seq: c.seq, label: text.length > 48 ? `${text.slice(0, 48)}…` : text || "(no text)" };
+  });
+
   return (
     <>
+      {sheet === "fork" && <ForkSheet thread={thread} agentLabel={agentLabel(thread.agent)} onClose={() => setSheet("")} />}
+      {sheet === "merge" && thread.pr && (
+        <MergeSheet
+          thread={thread}
+          unpushed={unpushed}
+          onClose={() => {
+            setSheet("");
+            setPrVersion((v) => v + 1);
+          }}
+        />
+      )}
+      {sheet === "watch" && thread.pr && <WatchSheet thread={thread} onClose={() => setSheet("")} />}
       {prSheet && (
         <PrSheet
           thread={thread}
@@ -253,6 +336,16 @@ export default function ThreadPane({
                   <IconWrench size={13} /> {fixing ? "Reading logs…" : "Fix CI"}
                 </button>
               )}
+              {pendingComments > 0 && !thread.running && !thread.archived && (
+                <button className="btn" onClick={addressComments} disabled={addressing} title="Send the review comments the agent hasn't seen to it as one message">
+                  <IconWrench size={13} /> {addressing ? "Reading comments…" : "Address comments"}
+                </button>
+              )}
+              {thread.pr?.state === "open" && !thread.archived && !(unpushed && !thread.pr.autoMerge) && (
+                <button className="btn" disabled={thread.running} onClick={() => setSheet("merge")}>
+                  <IconCheck size={13} /> {thread.pr.autoMerge ? "Merges when ready" : "Merge…"}
+                </button>
+              )}
               {thread.archived ? null : !thread.pr ? (
                 <button className="btn tinted" disabled={thread.running} onClick={() => setPrSheet(true)}>
                   <IconPullRequest size={13} /> Open pull request
@@ -264,6 +357,11 @@ export default function ThreadPane({
                     <IconArrowUp size={13} /> Push changes
                   </button>
                 )
+              )}
+              {!thread.archived && (
+                <button className="btn" disabled={thread.running} onClick={() => setSheet("fork")} title="Start a new thread from this one's files">
+                  <IconBranch size={13} /> Fork
+                </button>
               )}
               {thread.running && (
                 <button className="btn destructive" onClick={stop}>
@@ -312,6 +410,17 @@ export default function ThreadPane({
                     </a>
                   );
                 })()}
+              {thread.pr?.state === "open" &&
+                !thread.archived &&
+                (() => {
+                  const w = watchChip(thread);
+                  return (
+                    <button className="chip" title={w.title} onClick={() => setSheet("watch")} aria-pressed={!!thread.watch?.on}>
+                      {w.dot && <span className={`dot ${w.dot}`} />}
+                      {w.label}
+                    </button>
+                  );
+                })()}
               <button className="chip" title="Copy worktree path" onClick={() => copyChip("path", thread.worktreePath)}>
                 {copied === "path" ? "Copied" : "Copy path"}
               </button>
@@ -330,6 +439,14 @@ export default function ThreadPane({
         {tab === "activity" ? (
           <div className="feed">
             <VerifyBanner thread={thread} />
+            {thread.forkedFrom && (
+              <div className="source-line">
+                <IconBranch size={14} />
+                <span>
+                  Forked from <a href={`#${thread.forkedFrom.id}`}>{thread.forkedFrom.title}</a>
+                </span>
+              </div>
+            )}
             {thread.source && (
               <div className="source-line">
                 <Logo id={thread.source.service} size={18} tile />
@@ -343,8 +460,29 @@ export default function ThreadPane({
               switch (e.kind) {
                 case "user":
                   return (
-                    <div key={e.seq} className={`bubble ${(e.text?.length ?? 0) > 600 ? "long" : ""}`}>
-                      <Markdown text={e.text ?? ""} />
+                    <div key={e.seq} className="turn">
+                      <div className={`bubble ${(e.text?.length ?? 0) > 600 ? "long" : ""}`}>
+                        <Markdown text={e.text ?? ""} />
+                      </div>
+                      {checkpointSeqs.has(e.seq) && canRestore && (
+                        <div className={`turn-actions ${confirmRestore === e.seq ? "on" : ""}`}>
+                          {confirmRestore === e.seq ? (
+                            <span className="confirm">
+                              Restore the files to before this message? Your current files are saved first, so you can undo it.
+                              <button className="btn sm destructive" disabled={restoring} onClick={() => restore(e.seq)}>
+                                {restoring ? "Restoring…" : "Restore"}
+                              </button>
+                              <button className="btn sm plain" onClick={() => setConfirmRestore(null)}>
+                                Cancel
+                              </button>
+                            </span>
+                          ) : (
+                            <button className="btn sm plain" onClick={() => setConfirmRestore(e.seq)}>
+                              Restore files to before this turn
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 case "text":
@@ -393,6 +531,28 @@ export default function ThreadPane({
                   if (e.callId && callIds.has(e.callId)) return null;
                   return <pre key={e.seq}>{clip(e.output)}</pre>;
                 case "status":
+                  if (thread.restore?.eventSeq === e.seq && canRestore) {
+                    return (
+                      <div key={e.seq} className="note">
+                        {e.text}
+                        {confirmRestore === "undo" ? (
+                          <span className="confirm">
+                            Put the files back as they were just before this?
+                            <button className="btn sm destructive" disabled={restoring} onClick={() => restore("undo")}>
+                              {restoring ? "Restoring…" : "Undo restore"}
+                            </button>
+                            <button className="btn sm plain" onClick={() => setConfirmRestore(null)}>
+                              Cancel
+                            </button>
+                          </span>
+                        ) : (
+                          <button className="btn sm plain" onClick={() => setConfirmRestore("undo")}>
+                            Undo restore
+                          </button>
+                        )}
+                      </div>
+                    );
+                  }
                   return (
                     <div key={e.seq} className="note">
                       {e.text}
@@ -476,6 +636,7 @@ export default function ThreadPane({
             id={id}
             version={diffVersion}
             running={thread.running}
+            turns={diffTurns}
             onSent={() => {
               pinned.current = true;
               setTab("activity");

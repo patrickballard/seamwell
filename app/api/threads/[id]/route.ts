@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { deleteCheckpoints } from "@/lib/checkpoints";
 import { removeMcpConfig } from "@/lib/fix/mcp";
 import { removeWorktree, snapshotWorktree } from "@/lib/git";
 import { error, guard, json } from "@/lib/http";
@@ -46,6 +47,11 @@ export async function DELETE(req: Request, { params }: Ctx) {
     }
   }
   removeMcpConfig(t.id);
+  // Checkpoints only make sense with the worktree: drop their refs (the work itself is on the branch).
+  try {
+    deleteCheckpoints(t.repoPath, t.id);
+  } catch {}
+  if (t.checkpoints || t.restore || t.watch) update(t.id, { checkpoints: undefined, restore: undefined, watch: t.watch && { ...t.watch, on: false, busy: undefined } });
   // A thread started from an inbox item is now watched: each board refresh checks whether the problem cleared.
   update(t.id, { archived: true, mcpToken: undefined, verify: t.verify ?? startWatching(t, "archived", Date.now()) });
   return json({ ok: true, branch: t.branch, snapshot });
