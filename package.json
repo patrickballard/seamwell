@@ -1,9 +1,12 @@
 {
   "name": "seamwell",
   "version": "0.1.0",
-  "description": "Your production signals, joined up and handed to the coding agent you already pay for.",
-  "private": true,
+  "description": "From production incident to verified fix: joins up your production tools and hands problems to the coding agent you already use, with you approving each step.",
   "license": "MIT",
+  "homepage": "https://github.com/patrickballard/seamwell#readme",
+  "bugs": {
+    "url": "https://github.com/patrickballard/seamwell/issues"
+  },
   "bin": {
     "seamwell": "bin/seamwell.mjs"
   },
@@ -18,11 +21,17 @@
     "claude-code",
     "codex",
     "coding-agent",
+    "incident-response",
+    "observability",
+    "on-call",
+    "github",
     "sentry",
     "vercel",
     "stripe",
     "posthog",
-    "worktree"
+    "datadog",
+    "worktree",
+    "local-first"
   ],
   "repository": {
     "type": "git",

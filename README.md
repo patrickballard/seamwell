@@ -1,15 +1,17 @@
 # Seamwell
 
-**Your production signals, joined up and handed to the coding agent you already pay for.**
+**From production incident to verified fix.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
   <img alt="The Seamwell board: a live incident across seven tools, a ranked inbox, and a card for each tool on the stack" src="docs/images/board-light.png">
 </picture>
 
-Something breaks in production and eight tools tell you about it at once: a Sentry regression, a Datadog alert, a PagerDuty page, a red CI run, a backed-up GPU queue, failed payments in Stripe, a dip in PostHog. Seamwell puts them on one board, works out that they're one problem that started with one deploy, ranks it by what it costs you, and hands it to Claude Code or Codex with the evidence already gathered. You approve anything beyond editing files. Once the fix ships, Seamwell checks that the problem actually went away.
+Something breaks in production and each tool tells you a piece of it: a Sentry error, a new Vercel deploy, a red CI run, failed payments in Stripe. Seamwell puts them on one board, works out that they're one problem that started with one deploy, ranks it by what it costs you, and hands it to Claude Code with the evidence already gathered. You approve anything beyond editing files. Once the fix ships, Seamwell checks that the problem actually went away.
 
-It's a free, open-source app that runs on your machine. It reads your tools with read-only tokens, runs the agent CLI you already have, and keeps everything local.
+Monitoring tools tell you something is wrong. Coding agents change code. Seamwell is the layer in between: it works out what happened across all your tools, hands the agent the evidence, keeps you in charge of every step, and proves the fix worked. It's a free, open-source app that runs on your machine, reads your tools with read-only tokens, uses the agent CLI you already have, and keeps everything local.
+
+> **Early beta.** The core stack is **GitHub, Vercel, Sentry and Stripe** with **Claude Code**. GitHub is verified against real accounts, and the other three are checked against their official API specs while live verification finishes. The other 17 tools and Codex are experimental. Details under [Status](#status).
 
 ## Try it
 
@@ -27,7 +29,7 @@ When you're ready to use it for real:
 npx seamwell
 ```
 
-You need Node.js 20.9 or newer, git, and [Claude Code](https://claude.com/claude-code) or [Codex](https://github.com/openai/codex) installed and signed in. Seamwell listens only on `127.0.0.1` and keeps its data in `~/.seamwell`.
+You need macOS or Linux, Node.js 20.9 or newer, git, and [Claude Code](https://claude.com/claude-code) installed and signed in ([Codex](https://github.com/openai/codex) works too, experimentally). Seamwell listens only on `127.0.0.1` and keeps its data in `~/.seamwell`.
 
 ## What it does
 
