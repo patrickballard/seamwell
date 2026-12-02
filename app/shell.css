@@ -1,0 +1,120 @@
+/*
+  App shell: command palette, keyboard shortcuts, sidebar organisation, settings and usage.
+  Uses the tokens and components in globals.css; nothing here redefines them.
+*/
+
+/* ---------- Key caps ---------- */
+kbd {
+  display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px;
+  font: 500 11px/1 var(--font); color: var(--text-2); background: var(--fill-2);
+  box-shadow: inset 0 0 0 0.5px var(--hairline), 0 1px 0 var(--hairline);
+}
+.keys { display: inline-flex; gap: 3px; }
+
+/* ---------- Sidebar ---------- */
+.brand-acts { margin-left: auto; display: flex; gap: 2px; }
+.icon-btn.plain-icon { background: none; color: var(--text-2); }
+.icon-btn.plain-icon:hover:not(:disabled) { background: var(--fill-2); color: var(--text); }
+.side-filter { padding: 2px 2px 4px; }
+.side-filter input {
+  width: 100%; height: 26px; border: 0; border-radius: 7px; padding: 0 9px; font-size: 12px;
+  background: var(--fill-2); color: var(--text); box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.side-filter input::placeholder { color: var(--text-3); }
+.side-filter input:focus { outline: none; background: var(--card); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 0 0 1px var(--accent); }
+.side-section { display: flex; flex-direction: column; gap: 1px; }
+.side-group { display: flex; align-items: center; gap: 5px; width: 100%; border: 0; background: none; text-align: left; cursor: default; border-radius: 6px; }
+.side-group:hover { color: var(--text-2); }
+.side-group .chev-flip { color: var(--text-3); }
+.side-group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-count { font-weight: 500; font-variant-numeric: tabular-nums; }
+.side-row { position: relative; }
+.side-row .side-item { padding-right: 8px; }
+.side-acts {
+  position: absolute; top: 5px; right: 6px; display: flex; gap: 2px; opacity: 0; pointer-events: none;
+  transition: opacity 0.1s; border-radius: 999px; background: var(--glass-strong); box-shadow: 0 0 0 0.5px var(--hairline);
+}
+.side-row:hover .side-acts, .side-row:focus-within .side-acts { opacity: 1; pointer-events: auto; }
+.side-acts .icon-btn { width: 22px; height: 22px; background: none; color: var(--text-2); }
+.side-acts .icon-btn:hover { background: var(--fill); color: var(--text); }
+.side-acts .icon-btn.pinned { color: var(--accent); }
+.side-item.editing { padding-top: 4px; padding-bottom: 4px; }
+.side-rename { height: 24px; padding: 2px 6px !important; font-weight: 500; }
+.side-keys {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; padding: 3px 0 0;
+  border: 0; background: none; color: var(--text-3); font-size: 11.5px; cursor: default; text-align: left;
+}
+.side-keys:hover { color: var(--text-2); }
+
+/* ---------- Command palette ---------- */
+.palette-backdrop { place-items: start center; padding-top: min(14vh, 120px); background: rgba(0, 0, 0, 0.16); }
+.palette {
+  width: min(620px, 100%); max-height: min(560px, calc(100% - 40px)); display: flex; flex-direction: column; overflow: hidden; border-radius: 18px;
+  background: var(--glass-strong); -webkit-backdrop-filter: blur(40px) saturate(180%); backdrop-filter: blur(40px) saturate(180%);
+  box-shadow: var(--specular), 0 0 0 0.5px var(--glass-edge), 0 30px 80px -20px rgba(0, 0, 0, 0.45);
+  animation: rise 0.16s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+@media (prefers-reduced-transparency: reduce) { .palette { -webkit-backdrop-filter: none; backdrop-filter: none; } }
+.palette-field { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 0.5px solid var(--separator); color: var(--text-2); }
+.palette-field input[type="text"] { flex: 1; padding: 4px 0; background: none; box-shadow: none; font-size: 15px; border-radius: 0; }
+.palette-field input[type="text"]:focus { background: none; box-shadow: none; }
+.palette-spin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--text-3); border-top-color: transparent; }
+.palette-list { overflow: auto; padding: 6px; min-height: 0; flex: 1; overscroll-behavior: contain; }
+.palette-group { font-size: 11px; font-weight: 600; color: var(--text-3); padding: 8px 10px 4px; }
+.palette-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 9px; cursor: default; min-width: 0; }
+.palette-item.on { background: var(--accent); color: var(--on-accent); }
+.palette-item.on .palette-sub, .palette-item.on .palette-keys, .palette-item.on .palette-ic { color: inherit; opacity: 0.85; }
+.palette-ic { width: 20px; display: grid; place-items: center; color: var(--text-2); flex: none; }
+.palette-ic .glyph { width: 16px; height: 16px; }
+.palette-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.palette-label { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.palette-sub { font-size: 11.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.palette-keys { font-size: 12px; color: var(--text-3); flex: none; letter-spacing: 0.04em; }
+.palette-empty { margin: 0; padding: 18px 12px; text-align: center; color: var(--text-2); }
+.palette-foot { display: flex; gap: 14px; padding: 8px 16px; border-top: 0.5px solid var(--separator); font-size: 11.5px; color: var(--text-3); }
+.palette-foot span { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ---------- Shortcuts sheet ---------- */
+.shortcut-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px 28px; }
+.shortcut-group { margin: 0 0 6px; font: 600 12.5px/1.2 var(--font-display); color: var(--text-2); }
+.shortcut-list { margin: 0; display: flex; flex-direction: column; }
+.shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 0.5px solid var(--separator); }
+.shortcut-row dt { min-width: 0; }
+.shortcut-row dt small { display: block; color: var(--text-3); font-size: 11px; }
+.shortcut-row dd { margin: 0; flex: none; display: flex; align-items: center; }
+
+/* ---------- Settings ---------- */
+.settings-section { display: flex; flex-direction: column; gap: 12px; }
+.settings-section h3 { margin: 0; font: 600 14px/1.2 var(--font-display); }
+.settings-actions { display: flex; align-items: center; gap: 8px; }
+.btn.primary.destructive-fill { background: var(--red); color: #fff; }
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 30; padding: 8px 14px; border-radius: 999px;
+  font-size: 12.5px; animation: rise 0.18s ease-out; max-width: calc(100% - 32px);
+}
+
+/* ---------- Usage ---------- */
+.usage { max-width: 1100px; padding: 18px 22px 48px; display: flex; flex-direction: column; gap: 22px; }
+.usage-note { margin: 0; max-width: 720px; color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+.usage-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.usage-stats .metric { background: var(--card); box-shadow: var(--shadow-card); }
+.usage-card { padding: 14px 16px 12px; }
+.usage-chart { margin: 0; }
+.usage-chart svg { width: 100%; height: 140px; display: block; }
+.usage-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-3); margin-top: 6px; font-variant-numeric: tabular-nums; }
+.usage-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+.usage-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.usage-table th, .usage-table td { padding: 9px 12px; text-align: right; white-space: nowrap; }
+.usage-table th:first-child { text-align: left; white-space: normal; font-weight: 500; overflow-wrap: anywhere; }
+.usage-table thead th { font-size: 11px; font-weight: 600; color: var(--text-3); border-bottom: 0.5px solid var(--separator); }
+.usage-table tbody tr + tr > * { border-top: 0.5px solid var(--separator); }
+.usage-model { display: block; font-size: 11px; color: var(--text-2); font-weight: 400; }
+.usage-none { margin: 0 4px; font-size: 12.5px; }
+@media (max-width: 1180px) { .usage-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .usage { padding: 14px 12px 32px; }
+  .palette-backdrop { padding-top: 12px; }
+  .palette-foot { display: none; }
+}
