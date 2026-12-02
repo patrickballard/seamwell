@@ -109,12 +109,54 @@ async function generic(prompt) {
   await say(`Noted the task in NOTES.md, so the **Changes** tab has something to show. Connect a real agent (Claude Code or Codex) and run \`npx seamwell\` without \`--demo\` to have it do the work.`);
 }
 
-let prompt = "";
-process.stdin.on("data", (d) => (prompt += d));
-process.stdin.on("end", async () => {
-  out({ type: "system", subtype: "init", model: "seamwell-demo" });
+/** Plan first (`--permission-mode plan`): reads, then presents a plan the way Claude Code does, through ExitPlanMode. */
+async function planOnly(prompt) {
+  const bug = read("lib/checkout.ts").includes("plan.priceId");
+  if (bug) {
+    await tool("Read", { file_path: "lib/pricing.ts" }, read("lib/pricing.ts"));
+    await tool("Read", { file_path: "lib/checkout.ts" }, read("lib/checkout.ts"));
+  }
+  const plan = bug
+    ? "## Plan\n\n1. In lib/checkout.ts, change `lineItems` to read `plan.stripePriceId`. The pricing refactor (a3f9c1e) renamed the field, so checkout sends Stripe an undefined price.\n2. Add lib/checkout.test.ts to check every plan sends a real Stripe price and that team checkout keeps its seat count.\n3. Run the tests.\n\nNothing is pushed or deployed."
+    : `## Plan\n\n1. Note the task in NOTES.md: ${prompt.trim().split("\n")[0].slice(0, 100)}\n2. Show the change in the Changes tab.`;
+  const id = `t${++n}`;
+  out({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "ExitPlanMode", input: { plan } }] } });
+  await sleep(PACE * 0.6);
+  out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "The user reviews plans in Seamwell.", is_error: true }] } });
+  await say("The plan is ready. Approve it, or tell me what to change.");
+}
+
+async function run(prompt, images = 0) {
+  out({ type: "system", subtype: "init", model: arg("--model") ? `seamwell-demo (${arg("--model")})` : "seamwell-demo" });
+  if (images) await say(`I can see the ${images === 1 ? "image" : `${images} images`} you attached. The demo agent doesn't act on images.`);
   const resumed = args.includes("--resume");
-  if (!resumed && read("lib/checkout.ts").includes("plan.priceId") && /priceId|checkout|payment|pricing|a3f9c1e/i.test(prompt)) await fixCheckout();
+  const bug = read("lib/checkout.ts").includes("plan.priceId");
+  if (arg("--permission-mode") === "plan") await planOnly(prompt);
+  else if (bug && ((!resumed && /priceId|checkout|payment|pricing|a3f9c1e/i.test(prompt)) || /go ahead with the plan/i.test(prompt))) await fixCheckout();
   else await generic(prompt);
   out({ type: "result", subtype: "success", total_cost_usd: 0, duration_ms: 0 });
-});
+}
+
+if (arg("--input-format") === "stream-json") {
+  // Seamwell sends one JSON user message per line and closes stdin after the result.
+  // Images arrive as base64 blocks; the demo only acknowledges them.
+  let started;
+  require("node:readline")
+    .createInterface({ input: process.stdin })
+    .on("line", (line) => {
+      if (started || !line.trim()) return;
+      const content = JSON.parse(line).message?.content;
+      const blocks = Array.isArray(content) ? content : [{ type: "text", text: String(content ?? "") }];
+      const images = blocks.filter((b) => b.type === "image").length;
+      const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n");
+      started = run(text, images);
+    })
+    .on("close", async () => {
+      await started;
+      process.exit(0);
+    });
+} else {
+  let prompt = "";
+  process.stdin.on("data", (d) => (prompt += d));
+  process.stdin.on("end", () => run(prompt));
+}

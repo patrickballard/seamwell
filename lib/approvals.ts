@@ -41,10 +41,17 @@ function settle(id: string, d: Decision, label: string) {
   p.resolve(d);
 }
 
+/** What the agent is told when it presents a plan: the user reviews it in Seamwell. */
+export const PLAN_HANDOFF =
+  "The user reviews plans in Seamwell. Your plan is shown to them now. Stop here without making changes: they will approve it or ask for revisions in their next message.";
+
 /** Called by the agent (through Seamwell's MCP tool). Resolves when you decide in the UI. */
 export function requestApproval(threadId: string, tool: string, input: unknown, signal?: AbortSignal): Promise<Decision> {
   const t = getThread(threadId);
   if (!t) return Promise.resolve({ allow: false, message: "Thread not found." });
+  // Plan first: the plan shows as a card in the thread, where you approve or revise it. Approving
+  // here would let the agent start editing in this same turn, so the turn ends instead.
+  if (tool === "ExitPlanMode") return Promise.resolve({ allow: false, message: PLAN_HANDOFF });
   const key = approvalKey(tool, input);
   if (t.allowedTools?.includes(key)) {
     record(threadId, { kind: "status", text: `Allowed ${key} automatically (you allowed it for this thread)` });

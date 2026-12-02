@@ -1,8 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { effortLabel, modelLabel } from "@/lib/models";
+import { capLabel } from "@/lib/spend";
 import type { PullRequest, ThreadEvent, ThreadView } from "@/lib/types";
+import { Thumbs } from "./Attachments";
+import Composer from "./Composer";
 import DiffView from "./DiffView";
+import PlanCard, { planIsOpen } from "./PlanCard";
 import { IconArchive, IconArrowUp, IconBranch, IconChevron, IconPullRequest, IconStop, IconWrench, ToneGlyph } from "./Icons";
 import Markdown from "./Markdown";
 import PrSheet from "./PrSheet";
@@ -19,7 +24,7 @@ const STATUS_LABEL: Record<string, string> = {
   stopped: "Stopped",
   archived: "Archived",
 };
-const PERMISSION_LABEL: Record<string, string> = { edits: "Edits only", ask: "Ask me", full: "Full auto" };
+const PERMISSION_LABEL: Record<string, string> = { edits: "Edits only", ask: "Ask me", full: "Full auto", plan: "Plan first" };
 const MAX_OUTPUT = 6000;
 const PR_POLL_MS = 60_000;
 
@@ -74,7 +79,6 @@ export default function ThreadPane({
   const [thread, setThread] = useState<ThreadView | null>(null);
   const [events, setEvents] = useState<ThreadEvent[]>([]);
   const [tab, setTab] = useState<"activity" | "changes">("activity");
-  const [draft, setDraft] = useState("");
   const [err, setErr] = useState("");
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [diffVersion, setDiffVersion] = useState(0);
@@ -157,22 +161,6 @@ export default function ThreadPane({
       body: JSON.stringify({ id: approvalId, answer, message: denyNote[approvalId] }),
     });
     if (!res.ok) setErr((await res.json()).error ?? "Couldn't send your answer.");
-  }
-
-  async function send(e: React.FormEvent) {
-    e.preventDefault();
-    const prompt = draft.trim();
-    if (!prompt) return;
-    setErr("");
-    const res = await fetch(`/api/threads/${id}/messages`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt }),
-    });
-    if (res.ok) {
-      setDraft("");
-      pinned.current = true;
-    } else setErr((await res.json()).error ?? "Couldn't send.");
   }
 
   async function stop() {
@@ -294,9 +282,15 @@ export default function ThreadPane({
                 {STATUS_LABEL[status]}
               </span>
               <span>
-                {agentLabel(thread.agent)} · {PERMISSION_LABEL[thread.permission]}
+                {agentLabel(thread.agent)} · {modelLabel(thread.agent, thread.model)}
+                {thread.effort ? ` · ${effortLabel(thread.agent, thread.effort)} effort` : ""} · {PERMISSION_LABEL[thread.permission]}
               </span>
-              {thread.costUsd > 0 && <span className="num">${thread.costUsd.toFixed(2)}</span>}
+              {(thread.costUsd > 0 || !!thread.spendCap) && (
+                <span className="num" title={thread.spendCap ? "Spent so far, and where the agent stops" : undefined}>
+                  ${thread.costUsd.toFixed(2)}
+                  {thread.spendCap ? ` of ${capLabel(thread.spendCap)}` : ""}
+                </span>
+              )}
               <button className="chip" title="Copy branch name" onClick={() => copyChip("branch", thread.branch)}>
                 <IconBranch size={12} />
                 {copied === "branch" ? "Copied" : thread.branch}
@@ -344,9 +338,12 @@ export default function ThreadPane({
                 case "user":
                   return (
                     <div key={e.seq} className={`bubble ${(e.text?.length ?? 0) > 600 ? "long" : ""}`}>
+                      <Thumbs threadId={thread.id} attachments={e.attachments} />
                       <Markdown text={e.text ?? ""} />
                     </div>
                   );
+                case "plan":
+                  return <PlanCard key={e.seq} thread={thread} event={e} open={planIsOpen(thread, events, e)} />;
                 case "text":
                   return (
                     <div key={e.seq} className="msg">
@@ -458,7 +455,7 @@ export default function ThreadPane({
                 case "result":
                   return (
                     <div key={e.seq} className="divider">
-                      {e.isError ? "Turn failed" : "Done"}
+                      {e.reason === "budget" ? "Stopped at the spend cap" : e.isError ? "Turn failed" : "Done"}
                       {e.durationMs ? ` · ${Math.max(1, Math.round(e.durationMs / 1000))}s` : ""}
                       {e.costUsd ? ` · $${e.costUsd.toFixed(2)}` : ""}
                     </div>
@@ -485,37 +482,14 @@ export default function ThreadPane({
       </div>
 
       {tab === "activity" && !thread.archived && (
-        <div className="composer">
-          <form className="composer-bar glass" onSubmit={send}>
-            <textarea
-              id="followup"
-              rows={1}
-              aria-label="Reply to the agent"
-              placeholder={thread.running ? "The agent is working. Stop it to change course." : "Reply to the agent (Shift-Return for a new line)"}
-              value={draft}
-              disabled={thread.running}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                e.currentTarget.style.height = "auto";
-                e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  (e.currentTarget.form as HTMLFormElement).requestSubmit();
-                }
-              }}
-            />
-            <button className="send" type="submit" aria-label="Send" disabled={thread.running || !draft.trim()}>
-              <IconArrowUp size={16} />
-            </button>
-          </form>
-          {err && (
-            <p className="composer-hint">
-              <span className="err">{err}</span>
-            </p>
-          )}
-        </div>
+        <Composer
+          thread={thread}
+          error={err}
+          onSent={() => {
+            setErr("");
+            pinned.current = true;
+          }}
+        />
       )}
     </>
   );

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import type { AgentId, AgentInfo, PermissionMode, ThreadView } from "@/lib/types";
+import { AttachButton, AttachmentTray, dropTarget, useAttachments } from "./Attachments";
+import { PlanNextChoice, RunOptions, useRunOptions } from "./RunOptions";
 import Sheet from "./Sheet";
 
 const REPO_KEY = "seamwell.lastRepo";
@@ -78,21 +80,28 @@ export default function NewThread({
   const [repoPath, setRepoPath, rememberRepo] = useLastRepo();
   const [agent, setAgent] = useState<AgentId>(agents.find((a) => a.installed)?.id ?? "claude");
   const [permission, setPermission] = useState<PermissionMode>("ask");
+  const [planNext, setPlanNext] = useState<PermissionMode>("ask");
   const [prepare, setPrepare] = usePrepare();
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [over, setOver] = useState(false);
+  const run = useRunOptions(agent);
+  const images = useAttachments();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!run.capValid) return setErr("Write the spend cap as a dollar amount, like 5 or 2.50.");
+    if (images.uploading) return setErr("Wait for the images to finish attaching.");
+    if (images.failed) return setErr("Remove the images that weren't attached first.");
     setBusy(true);
     setErr("");
-    if (permission === "ask") requestNotifications();
+    if (permission === "ask" || permission === "plan") requestNotifications();
     try {
       const res = await fetch("/api/threads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repoPath, agent, permission, prompt, setup: prepare }),
+        body: JSON.stringify({ repoPath, agent, permission, planNext, prompt, setup: prepare, attachments: images.ready, ...run.body }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Couldn't start the thread.");
@@ -122,7 +131,7 @@ export default function NewThread({
         </>
       }
     >
-      <div className="field">
+      <div className={`field drop-zone ${over ? "drop" : ""}`} {...dropTarget(images, setOver)}>
         <label htmlFor="prompt">Task</label>
         <textarea
           id="prompt"
@@ -136,6 +145,11 @@ export default function NewThread({
           }}
           required
         />
+        <AttachmentTray a={images} />
+        <div className="attach-row">
+          <AttachButton a={images} />
+          <span className="hint">Or paste or drop screenshots. Up to 10 images, 5 MB each.</span>
+        </div>
       </div>
 
       <div className="field">
@@ -148,7 +162,19 @@ export default function NewThread({
       <fieldset className="field">
         <legend className="field-label">Permissions</legend>
         <PermissionChoices value={permission} agent={agent} onChange={setPermission} />
+        {permission === "plan" && <PlanNextChoice name="plan-next" value={planNext} onChange={setPlanNext} />}
       </fieldset>
+
+      <RunOptions
+        idPrefix="new"
+        agent={agent}
+        model={run.model}
+        effort={run.effort}
+        cap={run.cap}
+        onModel={run.setModel}
+        onEffort={run.setEffort}
+        onCap={run.setCap}
+      />
 
       <PrepareOption id="prepare" value={prepare} onChange={setPrepare} />
     </Sheet>
@@ -186,9 +212,13 @@ const PERMISSIONS: { id: PermissionMode; label: string; help: string }[] = [
   { id: "ask", label: "Ask me", help: "Edits freely. Commands wait for you." },
   { id: "edits", label: "Edits only", help: "Edits files. Commands are refused." },
   { id: "full", label: "Full auto", help: "No prompts, inside its worktree." },
+  { id: "plan", label: "Plan first", help: "Writes a plan. Nothing changes until you approve it." },
 ];
 
-/** Shared by the New thread and Fix sheets. "Ask me" needs Claude Code's permission hook. */
+/** Modes that need Claude Code: "Ask me" uses its permission hook, "Plan first" its plan mode. */
+const CLAUDE_ONLY = new Set<PermissionMode>(["ask", "plan"]);
+
+/** Shared by the New thread and Fix sheets. */
 export function PermissionChoices({
   value,
   agent,
@@ -199,12 +229,14 @@ export function PermissionChoices({
   onChange: (p: PermissionMode) => void;
 }) {
   useEffect(() => {
-    if (agent !== "claude" && value === "ask") onChange("edits");
+    if (agent !== "claude" && CLAUDE_ONLY.has(value)) onChange("edits");
   }, [agent, value, onChange]);
   return (
     <div className="options">
       {PERMISSIONS.map((p) => {
-        const disabled = p.id === "ask" && agent !== "claude";
+        // Codex's exec mode has no approval hook and no plan mode, so these are hidden for it.
+        if (agent !== "claude" && p.id === "plan") return null;
+        const disabled = CLAUDE_ONLY.has(p.id) && agent !== "claude";
         return (
           <label key={p.id} className="option">
             <input type="radio" name="perm" id={`perm-${p.id}`} checked={value === p.id} disabled={disabled} onChange={() => onChange(p.id)} />
