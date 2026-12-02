@@ -6,6 +6,7 @@ import type { ContextPack } from "@/lib/fix/context";
 import type { AgentId, AgentInfo, PermissionMode, ThreadView } from "@/lib/types";
 import { IconBranch, IconChevron, IconDoc, ToneGlyph } from "./Icons";
 import { AgentChoices, PermissionChoices, PrepareOption, requestNotifications, useLastRepo, usePrepare } from "./NewThread";
+import { PlanNextChoice, RunOptions, useRunOptions } from "./RunOptions";
 import { ServiceChip } from "./ServiceChip";
 import Sheet from "./Sheet";
 import { reopenPrompt } from "@/lib/triage/prompt";
@@ -33,6 +34,8 @@ export default function FixDialog({
   const [repoPath, setRepoPath, rememberRepo] = useLastRepo(demoRepo);
   const [agent, setAgent] = useState<AgentId>(agents.find((a) => a.installed)?.id ?? "claude");
   const [permission, setPermission] = useState<PermissionMode>("ask");
+  const [planNext, setPlanNext] = useState<PermissionMode>("ask");
+  const run = useRunOptions(agent);
   const [prepare, setPrepare] = usePrepare();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -59,9 +62,10 @@ export default function FixDialog({
   async function start(e: React.FormEvent) {
     e.preventDefault();
     if (!pack) return;
+    if (!cont && !run.capValid) return setErr("Write the spend cap as a dollar amount, like 5 or 2.50.");
     setBusy(true);
     setErr("");
-    if (permission === "ask") requestNotifications();
+    if (permission === "ask" || permission === "plan") requestNotifications();
     try {
       if (cont) {
         const res = await fetch(`/api/threads/${cont.threadId}/reopen`, {
@@ -82,6 +86,8 @@ export default function FixDialog({
           setup: prepare,
           agent,
           permission,
+          planNext,
+          ...run.body,
           prompt,
           title: pack.title,
           mcp: agent === "claude" ? [...mcp] : [],
@@ -214,7 +220,18 @@ export default function FixDialog({
               <fieldset className="field">
                 <legend className="field-label">Permissions</legend>
                 <PermissionChoices value={permission} agent={agent} onChange={setPermission} />
+                {permission === "plan" && <PlanNextChoice name="fix-plan-next" value={planNext} onChange={setPlanNext} />}
               </fieldset>
+              <RunOptions
+                idPrefix="fix"
+                agent={agent}
+                model={run.model}
+                effort={run.effort}
+                cap={run.cap}
+                onModel={run.setModel}
+                onEffort={run.setEffort}
+                onCap={run.setCap}
+              />
               <PrepareOption id="fix-prepare" value={prepare} onChange={setPrepare} />
             </>
           )}
