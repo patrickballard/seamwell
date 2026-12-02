@@ -9,11 +9,13 @@ export const MAX_CAP_USD = 10_000;
  */
 export function parseCap(v: unknown): number | null | undefined {
   if (v == null || v === "") return null;
-  if (typeof v === "number") return Number.isFinite(v) && v > 0 && v <= MAX_CAP_USD ? Math.round(v * 100) / 100 : undefined;
+  // Whole cents only: an amount that rounds to $0.00 isn't a cap, so it's refused rather than dropped.
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0.01 && v <= MAX_CAP_USD ? Math.round(v * 100) / 100 : undefined;
   if (typeof v !== "string") return undefined;
   const s = v.trim().replace(/^\$/, "").trim();
   if (!s) return null;
   if (!/^\d+(\.\d{1,2})?$/.test(s)) return undefined;
+  if (Number(s) === 0) return undefined;
   return parseCap(Number(s));
 }
 

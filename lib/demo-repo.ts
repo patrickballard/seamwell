@@ -11,7 +11,7 @@ import { DATA_DIR } from "./store";
 export const DEMO_REPO = path.join(DATA_DIR, "demo", "acme-web");
 
 const FILES: Record<string, string> = {
-  "package.json": JSON.stringify({ name: "acme-web", private: true, type: "module", scripts: { test: "node --test --experimental-strip-types lib/" } }, null, 2) + "\n",
+  "package.json": JSON.stringify({ name: "acme-web", private: true, type: "module", scripts: { test: "node --test --experimental-strip-types lib/*.test.ts" } }, null, 2) + "\n",
   "README.md": "# acme-web\n\nSample app for Seamwell's demo. Checkout is broken after the pricing refactor.\n",
   "lib/checkout.ts": `import { PLANS } from "./pricing.ts";
 

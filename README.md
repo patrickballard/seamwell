@@ -77,7 +77,7 @@ Seamwell is early. What's been checked, and what hasn't:
 - **Connectors** are tested against fixtures shaped like each API's documented responses, and marked **Beta** until they pass the nightly [live checks](docs/live-checks.md) against a real account. If a connector's numbers differ from the tool's own dashboard, open Connections, use **Inspect**, and [open an issue](https://github.com/patrickballard/seamwell/issues) with the copied report. It holds the response structure only, no values.
 - **Codex** follows the documented `codex exec --json` format but hasn't been run yet.
 - **Pull requests**, merging, review comments and Watch PR have been tested against local remotes and a stand-in for the GitHub CLI, not github.com.
-- **Newer agent options** (images, mid-turn messages, `--effort`, `--max-budget-usd` and `--fork-session`) follow Claude Code's documentation and `claude --help`, and are tested against a scripted stand-in. They haven't run on a real Claude Code turn yet.
+- **Newer agent options** have run on real Claude Code 2.1.333: images, model and effort, the spend cap stopping a run, and forking a thread with its conversation. Plan first and mid-turn messages are tested against a scripted stand-in only.
 - **Slack notifications** have been tested against a local receiver, not Slack itself.
 - macOS and Linux. Windows isn't tested.
 

@@ -114,6 +114,7 @@ test("MCP config: private file with the approval server and only the chosen serv
   assert.deepEqual(Object.keys(cfg).sort(), ["github", "seamwell", "sentry"], "vercel has no server");
   assert.equal(cfg.seamwell.url, "http://127.0.0.1:3100/api/mcp");
   assert.equal(cfg.seamwell.headers.Authorization, "Bearer tok_abc");
+  assert.equal(cfg.seamwell.timeout, 3_600_000, "approvals can wait an hour");
   assert.equal(cfg.github.headers["X-MCP-Readonly"], "true");
   assert.deepEqual(cfg.sentry.args, ["-y", "@sentry/mcp-server@0.51.0"]);
   assert.equal(cfg.sentry.env.SENTRY_ACCESS_TOKEN, "demo", "token passed by env, not argv");

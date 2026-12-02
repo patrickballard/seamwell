@@ -62,7 +62,7 @@ export default function FixDialog({
   async function start(e: React.FormEvent) {
     e.preventDefault();
     if (!pack) return;
-    if (!cont && !run.capValid) return setErr("Write the spend cap as a dollar amount, like 5 or 2.50.");
+    if (!cont && !run.capValid) return setErr("Write the spend cap as a dollar amount of at least $0.01, like 5 or 2.50.");
     setBusy(true);
     setErr("");
     if (permission === "ask" || permission === "plan") requestNotifications();

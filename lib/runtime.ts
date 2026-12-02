@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { ADAPTERS, usesApprovals, type TurnInput } from "./agents";
 import { attachmentPath } from "./attachments";
 import { configFor } from "./board/service";
-import { APPROVAL_TOOL, writeMcpConfig } from "./fix/mcp";
+import { APPROVAL_TOOL, APPROVAL_WAIT_MS, writeMcpConfig } from "./fix/mcp";
 import { pendingCount } from "./pending";
 import { createCheckpoint } from "./checkpoints";
 import { fetchStatus } from "./pr";
@@ -182,7 +182,9 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
   const child = spawn(adapter.bin, args, {
     cwd: thread.worktreePath,
     // Approvals can take a while: give MCP tool calls an hour before the agent gives up waiting.
-    env: { ...process.env, MCP_TOOL_TIMEOUT: "3600000" },
+    // Claude Code 2.1 also aborts a remote MCP call that sends nothing for 5 minutes, which is what
+    // the approval tool does while it waits for you; the idle timeout raises that to an hour too.
+    env: { ...process.env, MCP_TOOL_TIMEOUT: APPROVAL_WAIT_MS, CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: APPROVAL_WAIT_MS },
     stdio: ["pipe", "pipe", "pipe"],
   });
   procs.set(id, child);

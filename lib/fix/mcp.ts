@@ -7,10 +7,13 @@ import type { Thread } from "../types";
 
 /** Claude Code's MCP config format (`--mcp-config`). */
 export type McpServer =
-  | { type: "http"; url: string; headers?: Record<string, string> }
+  | { type: "http"; url: string; headers?: Record<string, string>; timeout?: number }
   | { type: "stdio"; command: string; args: string[]; env?: Record<string, string> };
 
 export const APPROVAL_TOOL = "mcp__seamwell__approve";
+
+/** How long an approval can wait for you before Claude Code gives up on it: an hour. */
+export const APPROVAL_WAIT_MS = "3600000";
 
 /** Services with a vendor MCP server Seamwell knows how to mount (or, for Vercel, explain why not). */
 export const MCP_SERVICES: ReadonlySet<ServiceId> = new Set<ServiceId>(["github", "sentry", "stripe", "posthog", "vercel"]);
@@ -100,6 +103,8 @@ export function writeMcpConfig(
       type: "http",
       url: `${origin}/api/mcp`,
       headers: { Authorization: `Bearer ${thread.mcpToken}` },
+      // Per-server tool timeout, in milliseconds, so a slow answer isn't cut off at the default.
+      timeout: Number(APPROVAL_WAIT_MS),
     };
   }
   for (const id of thread.mcp ?? []) {

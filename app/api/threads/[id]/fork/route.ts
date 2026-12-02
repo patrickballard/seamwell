@@ -57,6 +57,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     costUsd: 0,
     mcp: parent.mcp,
     allowedTools: parent.allowedTools,
+    // Same model, effort and spend cap. The cap counts from zero again for the fork.
+    model: parent.model,
+    effort: parent.effort,
+    spendCap: parent.spendCap,
+    planNext: parent.planNext,
     mcpToken: parent.permission === "ask" ? randomBytes(24).toString("hex") : undefined,
     forkedFrom: { id: parent.id, title: parent.title },
     sessionId: resume ? parent.sessionId : undefined,

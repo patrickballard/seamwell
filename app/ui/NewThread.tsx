@@ -91,7 +91,7 @@ export default function NewThread({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!run.capValid) return setErr("Write the spend cap as a dollar amount, like 5 or 2.50.");
+    if (!run.capValid) return setErr("Write the spend cap as a dollar amount of at least $0.01, like 5 or 2.50.");
     if (images.uploading) return setErr("Wait for the images to finish attaching.");
     if (images.failed) return setErr("Remove the images that weren't attached first.");
     setBusy(true);

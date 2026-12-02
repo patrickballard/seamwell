@@ -114,6 +114,10 @@ test("Queue: drains only after a successful turn, never when failed, stopped, ca
 test("Spend cap: parsing, labels and when it's reached", () => {
   assert.equal(parseCap("5"), 5);
   assert.equal(parseCap("$2.50"), 2.5);
+  assert.equal(parseCap(0.002), undefined, "rounds to $0.00, so it's refused, not dropped");
+  assert.equal(parseCap("0"), undefined);
+  assert.equal(parseCap("0.00"), undefined);
+  assert.equal(parseCap(0.01), 0.01);
   assert.equal(parseCap(" 10 "), 10);
   assert.equal(parseCap(7.256), 7.26);
   assert.equal(parseCap(""), null);

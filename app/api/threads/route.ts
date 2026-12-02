@@ -99,7 +99,7 @@ export async function POST(req: Request) {
   if (effort === null) return error(400, "Pick an effort level from the list.");
   // Codex doesn't report cost, so a cap couldn't be enforced: it's only kept for Claude Code.
   const spendCap = ADAPTERS[b.agent].reportsCost ? parseCap(b.spendCap) : null;
-  if (spendCap === undefined) return error(400, "Write the spend cap as a dollar amount, like 5 or 2.50.");
+  if (spendCap === undefined) return error(400, "Write the spend cap as a dollar amount of at least $0.01, like 5 or 2.50.");
   if (!path.isAbsolute(repoPath)) return error(400, "Use the repository's full path, starting with /.");
   if (!fs.existsSync(repoPath) || !fs.statSync(repoPath).isDirectory()) {
     return error(400, `No folder at ${repoPath}.`);

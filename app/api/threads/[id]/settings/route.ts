@@ -39,7 +39,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   if ("spendCap" in b) {
     const cap = parseCap(b.spendCap);
-    if (cap === undefined) return error(400, "Write the spend cap as a dollar amount, like 5 or 2.50.");
+    if (cap === undefined) return error(400, "Write the spend cap as a dollar amount of at least $0.01, like 5 or 2.50.");
     if (cap !== null && !adapter.reportsCost) return error(400, `${adapter.label} doesn't report what it spends, so a cap can't be enforced.`);
     patch.spendCap = cap ?? undefined;
     if (!capReached(patch.spendCap, t.costUsd)) patch.capped = undefined;

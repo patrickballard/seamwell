@@ -112,7 +112,7 @@ export function EffortSelect({
 
 /** The spend cap as typed: "" for none. `valid` is false while it isn't a dollar amount. */
 export function capError(v: string): string {
-  return parseCap(v) === undefined ? `Write a dollar amount up to $${MAX_CAP_USD.toLocaleString()}, like 5 or 2.50.` : "";
+  return parseCap(v) === undefined ? `Write a dollar amount from $0.01 to $${MAX_CAP_USD.toLocaleString()}, like 5 or 2.50.` : "";
 }
 
 /** Model, effort and spend cap, for the New thread and Fix sheets. Values reset when the agent changes. */
