@@ -34,7 +34,7 @@ The smoke test needs `npm run dev:fake` running in another terminal.
 
 - **One change per pull request**, with a short description of what it does and how you checked it.
 - **Tests:** new behaviour gets a unit test. Anything touching threads, approvals or worktrees gets a smoke check too.
-- **Connectors:** a new service needs fixtures shaped like the real API responses in `lib/board/fixtures.ts`, and a test.
+- **Connectors:** a new tool needs `demo` data shaped like the real API responses, kept in its own connector file, and a test. See "Add a tool" in [docs/development.md](docs/development.md).
 - **UI:** match the design system in `app/globals.css`, and check light and dark at desktop and phone widths.
 
 ## Things we won't merge

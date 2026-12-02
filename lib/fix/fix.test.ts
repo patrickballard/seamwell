@@ -16,7 +16,7 @@ assert.ok((process.env.SEAMWELL_DATA ?? "").includes("sw-test"), "run with npm t
 
 async function deps(over: Partial<ContextDeps> = {}): Promise<ContextDeps> {
   const http = demoHttp(NOW);
-  const snapshots: ServiceSnapshot[] = await Promise.all(CONNECTORS.map((c) => runConnector(c, DEMO_CONFIG[c.id], http, NOW)));
+  const snapshots: ServiceSnapshot[] = await Promise.all(CONNECTORS.filter((c) => DEMO_CONFIG[c.id]).map((c) => runConnector(c, DEMO_CONFIG[c.id]!, http, NOW)));
   return { snapshots, http, configFor: (id) => DEMO_CONFIG[id], now: NOW, demo: false, ...over };
 }
 

@@ -21,6 +21,15 @@ export const WEIGHT = {
   defaultBranchCi: 200,
   prBranchCi: 20,
   stalePr: 2,
+  /** An open high-urgency incident (PagerDuty) or an alerting production monitor (Datadog, Better Stack). */
+  incident: 400,
+  monitorDown: 300,
+  /** A database or backend project reporting unhealthy services. */
+  backendDown: 300,
+  /** An urgent bug ticket: someone has already reported it, but it's one report. */
+  urgentIssue: 30,
+  /** A past-due subscription: its monthly amount is added via `dollar`, plus this. */
+  pastDue: 10,
 } as const;
 
 /** Sentry: users affected first, event volume as a tie-breaker (capped so a noisy loop can't dominate). */

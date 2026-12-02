@@ -13,13 +13,16 @@ export function requestNotifications() {
   } catch {}
 }
 
-export function useLastRepo(): [string, (v: string) => void, () => void] {
+export function useLastRepo(fallback?: string): [string, (v: string) => void, () => void] {
   const [repo, setRepo] = useState("");
   // Load once. The parent re-renders on every poll, so this must not depend on props.
   useEffect(() => {
     try {
-      setRepo(localStorage.getItem(REPO_KEY) ?? "");
-    } catch {}
+      setRepo(fallback || localStorage.getItem(REPO_KEY) || "");
+    } catch {
+      setRepo(fallback ?? "");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const remember = () => {
     try {

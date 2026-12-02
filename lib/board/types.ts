@@ -1,4 +1,21 @@
-export type ServiceId = "github" | "vercel" | "sentry" | "stripe" | "posthog";
+export type ServiceId =
+  | "github"
+  | "gitlab"
+  | "vercel"
+  | "netlify"
+  | "cloudflare"
+  | "render"
+  | "supabase"
+  | "sentry"
+  | "datadog"
+  | "betterstack"
+  | "pagerduty"
+  | "linear"
+  | "stripe"
+  | "lemonsqueezy"
+  | "posthog"
+  | "plausible"
+  | "clerk";
 
 /** Semantic state, shown as a stripe or dot. Separate from the accent colour. */
 export type Tone = "ok" | "warn" | "bad" | "info" | "neutral";
@@ -27,7 +44,26 @@ export type ItemKind =
   | "sentry.fatal"
   | "stripe.failed-payments"
   | "posthog.key-drop"
-  | "posthog.views-drop";
+  | "posthog.views-drop"
+  | "gitlab.pipeline-failed"
+  | "gitlab.stale-mrs"
+  | "netlify.prod-failed"
+  | "netlify.preview-failed"
+  | "cloudflare.prod-failed"
+  | "cloudflare.preview-failed"
+  | "render.deploy-failed"
+  | "render.suspended"
+  | "supabase.unhealthy"
+  | "datadog.monitor-alert"
+  | "datadog.monitor-warn"
+  | "betterstack.monitor-down"
+  | "betterstack.incident"
+  | "pagerduty.incident"
+  | "linear.urgent-issue"
+  | "lemonsqueezy.past-due"
+  | "lemonsqueezy.failed-payments"
+  | "plausible.visitors-drop"
+  | "clerk.signups-drop";
 
 /** How much an item matters, on one scale across services (see lib/board/impact.ts). */
 export interface Impact {
@@ -67,10 +103,16 @@ export interface InboxItem {
  * for everything they can see, healthy or not, so a fix can be confirmed after its item is gone.
  */
 export type Reading =
-  /** Sentry: when the issue last had an event. Absent from the map once it's resolved. */
-  | { type: "issue"; lastSeen: number }
-  /** CI runs or deploys, oldest first. */
-  | { type: "runs"; runs: { ok: boolean; at: number }[] }
+  /**
+   * An issue, alert or incident: when it last fired. Sentry drops resolved issues from the map; other
+   * services keep recently resolved ones with `resolved: true` so a fix can be confirmed.
+   */
+  | { type: "issue"; lastSeen: number; resolved?: boolean }
+  /**
+   * CI runs, deploys or health checks, oldest first. `label` names one run for fix verification,
+   * e.g. "production deploy" or "pipeline on main"; GitHub and Vercel derive theirs from the signal.
+   */
+  | { type: "runs"; runs: { ok: boolean; at: number }[]; label?: string }
   /** Stripe: when each failure in the last 24 hours happened, and the usual failures per day. */
   | { type: "failures"; times: number[]; usualPerDay: number }
   /** PostHog: complete days, oldest first, the daily baseline before the latest day, and today so far. */
@@ -116,6 +158,11 @@ export type Http = (
 export interface Connector {
   id: ServiceId;
   label: string;
+  /**
+   * Sample data for demo mode and tests, shaped like the real API's responses. `http` answers the
+   * same URLs `fetch` requests. The first five services keep theirs in fixtures.ts.
+   */
+  demo?: { config: Record<string, string>; http: (url: string, now: number) => unknown };
   /** What token to create and which read-only scopes it needs. */
   setup: string;
   docsUrl: string;
@@ -146,6 +193,12 @@ export interface WatchRow {
 
 export interface BoardData {
   demo: boolean;
+  /** Demo mode's sample repo, where Fix with agent can run for real. */
+  demoRepo?: string;
+  /** The tools chosen for the board, in order. Some may not be connected yet. */
+  stack?: ServiceId[];
+  /** Tools with working or failing credentials, chosen or not. */
+  connected?: ServiceId[];
   snapshots: ServiceSnapshot[];
   inbox: InboxItem[];
   /** Fix threads being verified, most recent change first. Added by triage. */

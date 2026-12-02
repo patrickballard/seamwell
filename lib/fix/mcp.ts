@@ -11,6 +11,9 @@ export type McpServer =
 
 export const APPROVAL_TOOL = "mcp__seamwell__approve";
 
+/** Services with a vendor MCP server Seamwell knows how to mount (or, for Vercel, explain why not). */
+export const MCP_SERVICES: ReadonlySet<ServiceId> = new Set<ServiceId>(["github", "sentry", "stripe", "posthog", "vercel"]);
+
 export interface McpOption {
   id: ServiceId;
   label: string;
@@ -59,6 +62,8 @@ export function serviceServer(id: ServiceId, cfg: Record<string, string>): McpSe
       };
     case "vercel":
       return null; // Vercel's MCP server needs an interactive OAuth sign-in.
+    default:
+      return null; // No read-only server set up for this tool yet; its evidence is in the context pack.
   }
 }
 
@@ -74,6 +79,8 @@ export function serviceNote(id: ServiceId): string {
       return "PostHog's hosted MCP server; the key needs the MCP Server scope preset";
     case "vercel":
       return "Vercel's MCP server needs an interactive sign-in. Build logs are in the context instead.";
+    default:
+      return "No agent tools for this service yet. Its evidence is in the context instead.";
   }
 }
 

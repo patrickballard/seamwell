@@ -13,11 +13,14 @@ import { reopenPrompt } from "@/lib/triage/prompt";
 export default function FixDialog({
   item,
   agents,
+  demoRepo,
   onClose,
   onCreated,
 }: {
   item: InboxItem;
   agents: AgentInfo[];
+  /** Demo mode's sample repo: filled in when no repo has been used yet. */
+  demoRepo?: string;
   onClose: () => void;
   onCreated: (t: ThreadView) => void;
 }) {
@@ -27,7 +30,7 @@ export default function FixDialog({
   const [loadErr, setLoadErr] = useState("");
   const [prompt, setPrompt] = useState("");
   const [mcp, setMcp] = useState<Set<ServiceId>>(new Set());
-  const [repoPath, setRepoPath, rememberRepo] = useLastRepo();
+  const [repoPath, setRepoPath, rememberRepo] = useLastRepo(demoRepo);
   const [agent, setAgent] = useState<AgentId>(agents.find((a) => a.installed)?.id ?? "claude");
   const [permission, setPermission] = useState<PermissionMode>("ask");
   const [prepare, setPrepare] = usePrepare();

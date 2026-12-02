@@ -6,6 +6,7 @@ import Board from "./Board";
 import { IconBoard, IconPlus, IconThread } from "./Icons";
 import NewThread from "./NewThread";
 import ThreadPane from "./ThreadPane";
+import { useAppearance, usePrefs } from "./usePrefs";
 import { FIX_LABEL } from "./VerifyBanner";
 
 const AGENT_LABEL: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
@@ -27,6 +28,7 @@ export default function App() {
   const [view, setView] = useState<View>(null);
   const [showNew, setShowNew] = useState(false);
   const waitingBefore = useRef(new Set<string>());
+  useAppearance(usePrefs());
 
   const [offline, setOffline] = useState(false);
   const refresh = useCallback(async () => {
@@ -68,7 +70,7 @@ export default function App() {
       if (waitingBefore.current.has(t.id)) continue;
       try {
         if (document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
-          const n = new Notification(`${AGENT_LABEL[t.agent]} needs your approval`, { body: t.title, tag: t.id });
+          const n = new Notification(`${agentLabel(t.agent)} needs your approval`, { body: t.title, tag: t.id });
           n.onclick = () => {
             window.focus();
             go(t.id);
@@ -79,6 +81,9 @@ export default function App() {
     waitingBefore.current = new Set(waiting.map((t) => t.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threads]);
+
+  // The detected agent's own label, so demo mode says "Demo agent" rather than "Claude Code".
+  const agentLabel = (id: string) => agents.find((a) => a.id === id)?.label ?? AGENT_LABEL[id] ?? id;
 
   const go = (v: View) => {
     setView(v);
@@ -105,7 +110,7 @@ export default function App() {
         <span className="t">{t.title}</span>
         <span className="s">
           <span className={`dot ${state}`} />
-          {t.waiting ? "Needs you" : t.status === "preparing" ? "Setting up" : v && !t.running ? v.label : AGENT_LABEL[t.agent]}
+          {t.waiting ? "Needs you" : t.status === "preparing" ? "Setting up" : v && !t.running ? v.label : agentLabel(t.agent)}
           <span style={{ marginLeft: "auto" }}>{ago(t.updatedAt)}</span>
         </span>
       </button>
@@ -166,6 +171,7 @@ export default function App() {
           <ThreadPane
             key={view}
             id={view}
+            agentLabel={agentLabel}
             onArchived={() => {
               go(null);
               refresh();

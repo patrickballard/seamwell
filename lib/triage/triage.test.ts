@@ -22,7 +22,7 @@ const NOW = Date.parse("2026-12-01T15:00:00Z");
 assert.ok((process.env.SEAMWELL_DATA ?? "").includes("sw-test"), "run with npm test so files go to a temp folder");
 
 async function demoSnapshots(now = NOW, http: Http = demoHttp(now)) {
-  return Promise.all(CONNECTORS.map((c) => runConnector(c, DEMO_CONFIG[c.id], http, now)));
+  return Promise.all(CONNECTORS.filter((c) => DEMO_CONFIG[c.id]).map((c) => runConnector(c, DEMO_CONFIG[c.id]!, http, now)));
 }
 
 // ---------- Impact ranking ----------

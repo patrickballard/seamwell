@@ -15,7 +15,7 @@ assert.ok(tmp.includes("sw-test"), "run with npm test so credentials go to a tem
 const NOW = Date.parse("2026-12-01T15:00:00Z");
 const byId = Object.fromEntries(CONNECTORS.map((c) => [c.id, c]));
 
-async function run(id: keyof typeof DEMO_CONFIG, cfg = DEMO_CONFIG[id]) {
+async function run(id: keyof typeof DEMO_CONFIG, cfg = DEMO_CONFIG[id]!) {
   const snap = await runConnector(byId[id], cfg, demoHttp(NOW), NOW);
   assert.equal(snap.ok, true, snap.error);
   return snap;
@@ -130,7 +130,7 @@ test("PostHog: a slow weekly decline still alerts when no single day crashes", a
     days.push([day, 1000, 5000, d >= 8 ? 50 : 32]); // steady 50/day, then steady 32/day
   }
   const http = async () => ({ results: days });
-  const snap = await runConnector(byId.posthog, DEMO_CONFIG.posthog, http, NOW);
+  const snap = await runConnector(byId.posthog, DEMO_CONFIG.posthog!, http, NOW);
   const key = snap.items.find((i) => i.id.startsWith("ph-key"));
   assert.match(key!.title, /week over week$/);
 });

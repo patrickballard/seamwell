@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { TOOLS } from "../board/catalog";
 import type { Http, InboxItem, ServiceId, ServiceSnapshot } from "../board/types";
 import { HOUR, ago, baseUrl, seg } from "../board/util";
-import { type McpOption, serviceNote, serviceServer } from "./mcp";
+import { MCP_SERVICES, type McpOption, serviceNote, serviceServer } from "./mcp";
 
 /**
  * A context pack is everything an agent should know before it starts fixing an inbox item:
@@ -34,7 +35,7 @@ export interface ContextDeps {
   demo: boolean;
 }
 
-export const LABEL: Record<ServiceId, string> = { github: "GitHub", vercel: "Vercel", sentry: "Sentry", stripe: "Stripe", posthog: "PostHog" };
+export const LABEL: Record<ServiceId, string> = Object.fromEntries(TOOLS.map((t) => [t.id, t.name])) as Record<ServiceId, string>;
 const RANK = { bad: 0, warn: 1, info: 2, ok: 3, neutral: 4 } as const;
 const WINDOW = 3 * HOUR;
 const MAX_SECTION = 6000;
@@ -241,7 +242,7 @@ export async function buildContext(service: ServiceId, itemId: string, deps: Con
   const sections = (await Promise.all(jobs)).flat();
 
   const services = [...new Set<ServiceId>([item.service, ...related.map((r) => r.service), "github"])];
-  const mcp: McpOption[] = services.map((id) => {
+  const mcp: McpOption[] = services.filter((id) => MCP_SERVICES.has(id)).map((id) => {
     const c = cfg(id);
     const available = !deps.demo && !!c && serviceServer(id, c) !== null;
     return {

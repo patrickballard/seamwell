@@ -78,7 +78,10 @@ ok(page.status === 200 && page.text.includes("<title>Seamwell</title>"), "serves
 const chunk = page.text.match(/\/_next\/static\/[^"']+\.js/)?.[0];
 ok(!!chunk && (await get(demo.url, chunk)).status === 200, "serves its static assets", chunk ?? "no script found");
 const board = JSON.parse((await get(demo.url, "/api/board")).text);
-ok(board.demo === true && board.snapshots.length === 5 && board.inbox.length > 0, "demo board has all five services and an inbox");
+ok(board.demo === true && board.snapshots.length >= 5 && board.inbox.length > 0, `demo board has ${board.snapshots.length} tools and an inbox`);
+ok(!!board.demoRepo, "demo mode creates its sample repo");
+const demoAgents = JSON.parse((await get(demo.url, "/api/agents")).text);
+ok(demoAgents.some((a) => a.label === "Demo agent" && a.installed), "demo mode uses the bundled demo agent");
 
 // A second copy picks the next free port instead of failing.
 const second = await start(["--demo"]);

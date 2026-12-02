@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { PullRequest, ThreadEvent, ThreadView } from "@/lib/types";
 import DiffView from "./DiffView";
 import { IconArchive, IconArrowUp, IconBranch, IconChevron, IconPullRequest, IconStop, IconWrench, ToneGlyph } from "./Icons";
+import Markdown from "./Markdown";
 import PrSheet from "./PrSheet";
+import { Logo, SERVICE_NAME } from "./ServiceChip";
 import VerifyBanner from "./VerifyBanner";
 
 const AGENT_LABEL: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
@@ -60,7 +62,15 @@ async function copy(text: string) {
   } catch {}
 }
 
-export default function ThreadPane({ id, onArchived }: { id: string; onArchived: () => void }) {
+export default function ThreadPane({
+  id,
+  onArchived,
+  agentLabel = (a) => AGENT_LABEL[a] ?? a,
+}: {
+  id: string;
+  onArchived: () => void;
+  agentLabel?: (agent: string) => string;
+}) {
   const [thread, setThread] = useState<ThreadView | null>(null);
   const [events, setEvents] = useState<ThreadEvent[]>([]);
   const [tab, setTab] = useState<"activity" | "changes">("activity");
@@ -284,7 +294,7 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
                 {STATUS_LABEL[status]}
               </span>
               <span>
-                {AGENT_LABEL[thread.agent]} · {PERMISSION_LABEL[thread.permission]}
+                {agentLabel(thread.agent)} · {PERMISSION_LABEL[thread.permission]}
               </span>
               {thread.costUsd > 0 && <span className="num">${thread.costUsd.toFixed(2)}</span>}
               <button className="chip" title="Copy branch name" onClick={() => copyChip("branch", thread.branch)}>
@@ -321,9 +331,12 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
           <div className="feed">
             <VerifyBanner thread={thread} />
             {thread.source && (
-              <div className="note">
-                Started from the {thread.source.service} inbox
-                {thread.mcp?.length ? ` · read access to ${thread.mcp.join(", ")}` : ""}
+              <div className="source-line">
+                <Logo id={thread.source.service} size={18} tile />
+                <span>
+                  Started from {SERVICE_NAME[thread.source.service]}
+                  {thread.mcp?.length ? ` · the agent can read ${thread.mcp.map((m) => SERVICE_NAME[m]).join(", ")}` : ""}
+                </span>
               </div>
             )}
             {events.map((e) => {
@@ -331,13 +344,13 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
                 case "user":
                   return (
                     <div key={e.seq} className={`bubble ${(e.text?.length ?? 0) > 600 ? "long" : ""}`}>
-                      {e.text}
+                      <Markdown text={e.text ?? ""} />
                     </div>
                   );
                 case "text":
                   return (
                     <div key={e.seq} className="msg">
-                      {e.text}
+                      <Markdown text={e.text ?? ""} />
                     </div>
                   );
                 case "reasoning":
@@ -454,7 +467,7 @@ export default function ThreadPane({ id, onArchived }: { id: string; onArchived:
             })}
             {thread.running && !thread.waiting && (
               <div className="note">
-                <span className="dot running" /> {thread.status === "preparing" ? "Setting up the worktree" : `${AGENT_LABEL[thread.agent]} is working`}
+                <span className="dot running" /> {thread.status === "preparing" ? "Setting up the worktree" : `${agentLabel(thread.agent)} is working`}
               </div>
             )}
           </div>

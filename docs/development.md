@@ -1,0 +1,92 @@
+# Developing Seamwell
+
+How to run, test and package Seamwell from source. Contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Run it from source
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Open http://127.0.0.1:3100. `npm run dev:demo` runs with sample data. `npm run dev:fake` runs on port 3101 with `scripts/fake-claude.js` standing in for Claude Code, so you can work without spending anything; it keeps its data in your temp folder.
+
+**Packaging:** `npm run package` builds the self-contained server the `seamwell` command runs (`dist/app`, about 18 MB, no native binaries). `npm run pack-test` packs it exactly as npm would publish it, installs it into an empty folder, and runs it: demo mode, a second copy on another port, a real thread with the fake agent, and Ctrl+C with a browser stream still open.
+
+## Tests
+
+```bash
+npm test
+```
+
+Unit tests, run against fixtures (plus the diff parser against real `git diff` output). The triage tests cover impact scores, drafting (read-only fetches, no agent spawned, no rebuild on refresh) and verification state over successive snapshots for each kind of signal. Tests write to a temp folder, never to `~/.seamwell`. The pull request tests use real git with a local bare repo as `origin` and a fake `gh`.
+
+```bash
+npm run dev:fake
+```
+
+```bash
+npm run smoke
+```
+
+The second command is an end-to-end smoke test, 68 checks, run against a server started with the first. It uses real HTTP, real git worktrees and the fake agent. The fake agent calls the approval tool exactly as Claude Code does, so the whole Ask me flow is covered without spending anything. It also connects a public GitHub repo to check the board against the live API.
+
+The smoke test also opens pull requests without touching GitHub. `dev:fake` swaps in `scripts/fake-gh.js` for the GitHub CLI. Each test repo's `origin` is a URL on `github.smoke.test`, a host that can't resolve, and `git config url.<bare>.insteadOf` rewrites it to a local bare repo. So every push lands on your machine. The fake `gh` opens PRs, reports a failing check and serves a log, so the full flow is covered: push, open, poll CI, Fix CI, push again. A second repo with a plain local remote covers the fallback without `gh`.
+
+## Layout
+
+```
+lib/
+  agents.ts    Agent adapters: CLI arguments and output parsing per agent
+  runtime.ts   Spawns and stops turns, event bus
+  store.ts     Thread index and event logs on disk
+  git.ts       Worktree create / diff / snapshot / remove
+  pr.ts        Push, open the PR with gh, CI status, Fix CI prompt
+  http.ts      Localhost-only guard and JSON helpers
+  board/
+    connectors/  one file per tool (17), each with its own demo data
+    catalog.ts   Names, categories and brand colours, safe for the browser
+    service.ts   Registry, one-minute cache, inbox merge
+    config.ts    Credential file (mode 600) and masking
+    fixtures.ts  Demo data for the first five tools
+    impact.ts    Impact scores for ranking
+  fix/
+    context.ts   Context pack: correlation, suspect commit, service detail, prompt
+    mcp.ts       Per-thread MCP config: approval server and vendor servers
+  triage/
+    index.ts     Board refresh: merge detection, verification, drafts, inbox decoration
+    drafts.ts    Background context packs for serious new problems
+    verify.ts    Whether a fix's signal cleared
+    demo.ts      The demo's verified fix thread
+  prefs.ts       Your board: tools, order, hidden numbers, accent, density
+  demo-repo.ts   The demo's sample repo, with the checkout bug
+  approvals.ts   Approval gate
+  pending.ts     Approvals waiting on you
+  diff/
+    patch.ts     Parses git diff into files and lines with old/new line numbers
+    review.ts    Line comments and the follow-up message they become
+app/api/       threads, events (SSE), messages, stop, reopen, diff, approvals, pr, pr/fix-ci, agents, board, connections, fix/context, mcp
+app/ui/        App shell, board, customize sheet, connections, thread view, diff view, new-thread dialog
+bin/
+  seamwell.mjs     The npx seamwell command
+  demo-agent.cjs   Scripted stand-in for Claude Code used by --demo
+```
+
+Add an agent by writing an adapter in `lib/agents.ts`. It needs `args()` to build the command line and `parse()` to map one output line to events.
+
+Add a tool by writing a connector in `lib/board/connectors/` with its fields, `fetch()` and `demo` data, adding it to `CONNECTORS` in `lib/board/service.ts` and to `lib/board/catalog.ts`, then running `npm run docs:tools` to update the tools list and logo strip. Logos come from Simple Icons; add the path to `app/ui/logos.ts`.
+
+## Settings
+
+| Variable | Default | |
+| --- | --- | --- |
+| `SEAMWELL_DATA` | `~/.seamwell` | Thread index, event logs, worktrees |
+| `SEAMWELL_CLAUDE_BIN` | `claude` | Path to the Claude Code CLI |
+| `SEAMWELL_CODEX_BIN` | `codex` | Path to the Codex CLI |
+| `SEAMWELL_GH_BIN` | `gh` | Path to the GitHub CLI, used for pull requests and CI |
+| `SEAMWELL_SECRETS` | `auto` | Where tokens go: `keychain` (macOS Keychain or Linux Secret Service), `file`, or `auto` to use the keychain when there is one |
+| `SEAMWELL_DEMO` | unset | `1` shows sample data for every tool |
+| `SEAMWELL_DEMO_AGENT` | unset | With `SEAMWELL_DEMO`, the scripted agent to run instead of Claude Code (`bin/demo-agent.cjs`) |

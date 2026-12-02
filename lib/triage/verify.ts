@@ -17,6 +17,9 @@ import type { Thread, ThreadSource, Verification } from "../types";
  * - PostHog key event: fixed when a full day after the fix is back within 25% of the baseline
  *   from before the drop.
  *
+ * - Newer connectors: runs (deploys, pipelines, health checks) work like CI; an alert or incident is
+ *   fixed once the service reports it resolved, and still happening if it fires after the fix.
+ *
  * A fixed signal that comes back is "still happening" again, which offers to continue the thread.
  */
 
@@ -27,9 +30,14 @@ export const RECOVERED = 0.75;
 
 export type Verdict = Pick<Verification, "state" | "reason">;
 
-/** Signals Seamwell knows how to check. Stale PRs and "deploy is live" have none. */
+/**
+ * Signals Seamwell knows how to check. Stale PRs and "deploy is live" have none. The newer
+ * connectors only give a signal to items they report readings for, so any of theirs can be checked.
+ */
 export function verifiable(src: ThreadSource | undefined): src is ThreadSource & { signal: string } {
-  return !!src?.signal && /^(sentry|github:ci|vercel|stripe|posthog):/.test(src.signal);
+  if (!src?.signal) return false;
+  if (/^(sentry|github:ci|vercel|stripe|posthog):/.test(src.signal)) return true;
+  return !/^(github|sentry|vercel|stripe|posthog):/.test(src.signal) && src.signal.includes(":");
 }
 
 /** The service a signal is read from. */
@@ -37,7 +45,8 @@ export function signalService(signal: string): ServiceId {
   return signal.split(":")[0] as ServiceId;
 }
 
-function runsLabel(signal: string) {
+function runsLabel(signal: string, label?: string) {
+  if (label) return { thing: label, where: "" };
   if (signal === "vercel:production") return { thing: "production deploy", where: "" };
   if (signal.startsWith("vercel:branch:")) return { thing: "preview build", where: ` on ${signal.slice("vercel:branch:".length)}` };
   const [, , branch, ...wf] = signal.split(":");
@@ -78,8 +87,8 @@ export function judge({ source, since, readings, ok, now }: JudgeInput): Verdict
     return { state: "fixed", reason: r ? `No events in the hour since ${after}.` : `Sentry no longer lists it as unresolved.` };
   }
 
-  if (signal.startsWith("github:ci:") || service === "vercel") {
-    const { thing, where } = runsLabel(signal);
+  if (signal.startsWith("github:ci:") || service === "vercel" || r?.type === "runs") {
+    const { thing, where } = runsLabel(signal, r?.type === "runs" ? r.label : undefined);
     const runs = r?.type === "runs" ? r.runs.filter((x) => x.at > since) : [];
     const last = runs[runs.length - 1];
     if (!last) return { state: "watching", reason: `Waiting for the next ${thing}${where}.` };
@@ -100,9 +109,14 @@ export function judge({ source, since, readings, ok, now }: JudgeInput): Verdict
     return { state: "fixed", reason: "Failed payments are back below spike rate." };
   }
 
-  if (service === "posthog") {
+  if (service === "posthog" || r?.type === "daily") {
     if (r?.type !== "daily") return null;
-    const name = signal.startsWith("posthog:key:") ? signal.slice("posthog:key:".length) : "Pageviews";
+    const kind = signal.split(":")[1] ?? "count";
+    const name = signal.startsWith("posthog:key:")
+      ? signal.slice("posthog:key:".length)
+      : service === "posthog"
+        ? "Pageviews"
+        : kind.charAt(0).toUpperCase() + kind.slice(1).replace(/-/g, " ");
     const baseline = source.baseline ?? r.baseline;
     const firstFullDay = startOfDayUTC(since) + DAY;
     const days = r.days.filter((d) => d.start >= firstFullDay);
@@ -111,6 +125,16 @@ export function judge({ source, since, readings, ok, now }: JudgeInput): Verdict
     return last.count >= RECOVERED * baseline
       ? { state: "fixed", reason: `${name} is back within 25% of its usual daily count.` }
       : { state: "still", reason: `${name} is still more than 25% below its usual daily count.` };
+  }
+
+  // Newer connectors: an alert or incident is fixed once the service reports it resolved.
+  if (r?.type === "issue") {
+    if (r.resolved) return { state: "fixed", reason: "It's resolved." };
+    if (r.lastSeen > since) return { state: "still", reason: "It fired again after the fix." };
+    return { state: "watching", reason: "Still open. Waiting for it to resolve." };
+  }
+  if (!r && !/^(github|vercel|stripe|posthog):/.test(signal)) {
+    return { state: "watching", reason: "Waiting for the next reading." };
   }
 
   return null;

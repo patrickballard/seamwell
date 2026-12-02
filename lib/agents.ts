@@ -48,10 +48,13 @@ function contentToText(content: unknown): string {
 }
 
 /** Claude Code: `claude -p --output-format stream-json --verbose`, resumed with `--resume <session>`. */
+/** Demo mode runs a scripted stand-in (bin/demo-agent.cjs) unless a real agent binary is named. */
+const DEMO_AGENT = process.env.SEAMWELL_DEMO === "1" && !process.env.SEAMWELL_CLAUDE_BIN ? process.env.SEAMWELL_DEMO_AGENT : undefined;
+
 const claude: AgentAdapter = {
   id: "claude",
-  label: "Claude Code",
-  bin: binPath(process.env.SEAMWELL_CLAUDE_BIN, "claude"),
+  label: DEMO_AGENT ? "Demo agent" : "Claude Code",
+  bin: DEMO_AGENT ? binPath(DEMO_AGENT, "claude") : binPath(process.env.SEAMWELL_CLAUDE_BIN, "claude"),
   costIsCumulative: true,
   args({ sessionId, permission, mcpConfigPath, approvalTool }) {
     const args = ["-p", "--output-format", "stream-json", "--verbose"];
@@ -73,7 +76,7 @@ const claude: AgentAdapter = {
     if (typeof m.session_id === "string") setSession(m.session_id);
     switch (m.type) {
       case "system":
-        if (m.subtype === "init") emit({ kind: "status", text: `Claude Code started${m.model ? ` · ${m.model}` : ""}` });
+        if (m.subtype === "init") emit({ kind: "status", text: `${claude.label} started${m.model ? ` · ${m.model}` : ""}` });
         break;
       case "assistant":
         for (const c of m.message?.content ?? []) {

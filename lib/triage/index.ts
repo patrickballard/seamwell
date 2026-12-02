@@ -1,4 +1,6 @@
-import { board, configFor, DEMO } from "../board/service";
+import { applyPrefs, board, configFor, DEMO } from "../board/service";
+import { ensureDemoRepo } from "../demo-repo";
+import { getPrefs } from "../prefs";
 import { demoHttp } from "../board/fixtures";
 import type { BoardData, InboxItem, ServiceSnapshot, Tone, WatchRow } from "../board/types";
 import { liveHttp } from "../board/util";
@@ -87,7 +89,14 @@ export function watchRows(threads: Thread[], now: number): WatchRow[] {
 export async function triagedBoard(force = false): Promise<BoardData> {
   const data = await board(force);
   const now = Date.now();
-  if (DEMO) seedDemoThread(now);
+  if (DEMO) {
+    seedDemoThread(now);
+    try {
+      data.demoRepo = ensureDemoRepo();
+    } catch {
+      // No git, or a read-only data folder: the demo still works, just without a repo to fix.
+    }
+  }
 
   await detectMerges(allThreads(), now);
   verifyAll(allThreads(), data.snapshots, now);
@@ -100,9 +109,13 @@ export async function triagedBoard(force = false): Promise<BoardData> {
   };
   drafts.sync(data.inbox, data.snapshots, { http: DEMO ? demoHttp(now) : liveHttp, configFor, now, demo: DEMO }, underway);
 
-  return {
-    ...data,
-    inbox: decorate(data.inbox, threads, (i) => drafts.status(i.service, i.id)),
-    watching: watchRows(threads, now),
-  };
+  // Verification and drafts above see every connected tool; the board shows only the chosen ones.
+  return applyPrefs(
+    {
+      ...data,
+      inbox: decorate(data.inbox, threads, (i) => drafts.status(i.service, i.id)),
+      watching: watchRows(threads, now),
+    },
+    getPrefs(),
+  );
 }

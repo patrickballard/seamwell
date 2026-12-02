@@ -5,6 +5,7 @@ import type { ConnectionView, ServiceId } from "@/lib/board/types";
 import { IconExternal } from "./Icons";
 import { ServiceChip } from "./ServiceChip";
 import Sheet from "./Sheet";
+import { usePrefs } from "./usePrefs";
 
 export default function Connections({
   initial,
@@ -35,6 +36,13 @@ export default function Connections({
       });
   }, []);
 
+  // Tools on the board come first, in board order; the rest of the catalogue follows.
+  const stack = usePrefs()?.stack;
+  const onBoard = stack ? stack.flatMap((id) => list.filter((c) => c.id === id)) : list.filter((c) => c.configured);
+  const groups = [
+    { label: "On your board", items: onBoard },
+    { label: "More tools", items: list.filter((c) => !onBoard.includes(c)) },
+  ];
   const current = list.find((c) => c.id === active);
   const loaded = list.length > 0;
   // Reset the form when switching service, not when the list updates after a save.
@@ -94,16 +102,24 @@ export default function Connections({
       )}
       <div className="conn">
         <nav className="conn-list" aria-label="Services">
-          {list.map((c) => (
-            <button key={c.id} className={`side-item ${c.id === active ? "on" : ""}`} onClick={() => setActive(c.id)}>
-              <ServiceChip id={c.id} />
-              <span className="t">{c.label}</span>
-              <span className="s">
-                <span className={`dot ${c.configured || demo ? "ok" : ""}`} />
-                {demo ? "Demo data" : c.configured ? "Connected" : "Not connected"}
-              </span>
-            </button>
-          ))}
+          {groups.map(
+            (g) =>
+              g.items.length > 0 && (
+                <div key={g.label} className="conn-group">
+                  {groups.every((x) => x.items.length > 0) && <div className="side-label">{g.label}</div>}
+                  {g.items.map((c) => (
+                    <button key={c.id} className={`side-item ${c.id === active ? "on" : ""}`} onClick={() => setActive(c.id)}>
+                      <ServiceChip id={c.id} />
+                      <span className="t">{c.label}</span>
+                      <span className="s">
+                        <span className={`dot ${c.configured || demo ? "ok" : ""}`} />
+                        {demo ? "Demo data" : c.configured ? "Connected" : "Not connected"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ),
+          )}
         </nav>
 
         {current && (

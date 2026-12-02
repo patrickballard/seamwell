@@ -6,7 +6,7 @@
 import type { Http, ServiceId } from "./types";
 import { DAY, HOUR } from "./util";
 
-export const DEMO_CONFIG: Record<ServiceId, Record<string, string>> = {
+export const DEMO_CONFIG: Partial<Record<ServiceId, Record<string, string>>> = {
   github: { repo: "acme/web", token: "demo" },
   vercel: { project: "acme-web", token: "demo" },
   sentry: { org: "acme", project: "web", token: "demo", host: "https://sentry.io" },

@@ -106,6 +106,8 @@ const env = {
 };
 if (demo) {
   env.SEAMWELL_DEMO = "1";
+  // A scripted agent, so Fix with agent can be tried end to end without spending anything.
+  env.SEAMWELL_DEMO_AGENT = path.join(here, "demo-agent.cjs");
   env.SEAMWELL_SECRETS = "file";
   env.SEAMWELL_DATA = path.join(os.tmpdir(), "seamwell-demo");
 }

@@ -136,3 +136,32 @@ export function ToneGlyph({ tone }: { tone: string }) {
     </svg>
   );
 }
+
+export const IconSliders = (p: P) => (
+  <Svg {...p}>
+    <path d="M3.5 6h7M14.5 6h2M3.5 14h2M9.5 14h7" />
+    <circle cx="12.5" cy="6" r="2" />
+    <circle cx="7.5" cy="14" r="2" />
+  </Svg>
+);
+export const IconGrip = (p: P) => (
+  <Svg {...p}>
+    <path d="M7.5 5h.01M12.5 5h.01M7.5 10h.01M12.5 10h.01M7.5 15h.01M12.5 15h.01" strokeWidth={2.4} />
+  </Svg>
+);
+export const IconChevronDown = (p: P) => (
+  <Svg {...p}>
+    <path d="M5 8l5 5 5-5" />
+  </Svg>
+);
+export const IconBolt = (p: P) => (
+  <Svg {...p}>
+    <path d="M11 2.5 4.5 11H10l-1 6.5L15.5 9H10z" fill="currentColor" stroke="none" />
+  </Svg>
+);
+export const IconCommit = (p: P) => (
+  <Svg {...p}>
+    <circle cx="10" cy="10" r="3" />
+    <path d="M2.5 10H7M13 10h4.5" />
+  </Svg>
+);
