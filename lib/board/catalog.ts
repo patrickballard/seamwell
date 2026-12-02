@@ -38,7 +38,7 @@ export interface ToolInfo {
 
 /** In catalogue order: the order the board uses until someone picks their own. */
 export const TOOLS: ToolInfo[] = [
-  { id: "github", name: "GitHub", category: "code", blurb: "Pull requests and Actions runs", color: "#181717", mono: true },
+  { id: "github", name: "GitHub", category: "code", blurb: "Pull requests and Actions runs", color: "#181717", mono: true, verified: true },
   { id: "gitlab", name: "GitLab", category: "code", blurb: "Merge requests and pipelines", color: "#FC6D26" },
   { id: "vercel", name: "Vercel", category: "deploys", blurb: "Production and preview deploys", color: "#000000", mono: true },
   { id: "netlify", name: "Netlify", category: "deploys", blurb: "Site deploys and failed builds", color: "#00C7B7" },

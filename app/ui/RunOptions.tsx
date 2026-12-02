@@ -44,7 +44,7 @@ export function ModelSelect({
     <span className="picker-wrap">
       <select
         id={id}
-        className={`picker ${compact ? "compact" : ""}`}
+        className={`opt-select ${compact ? "compact" : ""}`}
         aria-label="Model"
         value={other ? OTHER : value}
         onChange={(e) => {
@@ -100,7 +100,7 @@ export function EffortSelect({
   compact?: boolean;
 }) {
   return (
-    <select id={id} className={`picker ${compact ? "compact" : ""}`} aria-label="Reasoning effort" value={value} onChange={(e) => onChange(e.target.value)}>
+    <select id={id} className={`opt-select ${compact ? "compact" : ""}`} aria-label="Reasoning effort" value={value} onChange={(e) => onChange(e.target.value)}>
       {EFFORTS[agent].map((e) => (
         <option key={e.id || "default"} value={e.id}>
           {e.id ? (compact ? `${e.label} effort` : e.label) : compact ? "Default effort" : "Default"}

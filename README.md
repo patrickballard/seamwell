@@ -74,10 +74,10 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 Seamwell is early. What's been checked, and what hasn't:
 
 - **Tested end to end** with Claude Code: threads, approvals, follow-ups, diffs, archive, and fixing the demo bug with the real agent.
-- **Connectors** are tested against fixtures shaped like each API's documented responses, and marked **Beta** until they pass the nightly [live checks](docs/live-checks.md) against a real account. If a connector's numbers differ from the tool's own dashboard, open Connections, use **Inspect**, and [open an issue](https://github.com/patrickballard/seamwell/issues) with the copied report. It holds the response structure only, no values.
+- **Connectors** are tested against fixtures shaped like each API's documented responses, and marked **Beta** until they pass [live checks](docs/live-checks.md) against a real account. **GitHub** is Verified: its numbers matched GitHub's own on a busy real repository. If a connector's numbers differ from the tool's own dashboard, open Connections, use **Inspect**, and [open an issue](https://github.com/patrickballard/seamwell/issues) with the copied report. It holds the response structure only, no values.
 - **Codex** follows the documented `codex exec --json` format but hasn't been run yet.
 - **Pull requests**, merging, review comments and Watch PR have been tested against local remotes and a stand-in for the GitHub CLI, not github.com.
-- **Newer agent options** have run on real Claude Code 2.1.333: images, model and effort, the spend cap stopping a run, and forking a thread with its conversation. Plan first and mid-turn messages are tested against a scripted stand-in only.
+- **Newer agent options** have run on real Claude Code 2.1.333: images, model and effort, the spend cap stopping a run, forking a thread with its conversation, Plan first with approval, and messages sent while the agent works.
 - **Slack notifications** have been tested against a local receiver, not Slack itself.
 - macOS and Linux. Windows isn't tested.
 

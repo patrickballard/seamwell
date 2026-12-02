@@ -6,19 +6,19 @@
 
 /* ---------- Pickers ---------- */
 .picker-wrap { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.picker {
+.opt-select {
   appearance: none; -webkit-appearance: none; height: 30px; padding: 0 28px 0 10px; border: 0; border-radius: 8px;
   background: var(--fill-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center;
   box-shadow: inset 0 0 0 0.5px var(--hairline); color: var(--text); font-size: 13px; cursor: default; max-width: 100%;
 }
-.picker:focus-visible { outline: none; box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--accent) 35%, transparent), inset 0 0 0 1px var(--accent); }
-.picker.compact { height: 24px; padding: 0 22px 0 8px; font-size: 12px; border-radius: 7px; background-position: right 7px center; background-color: transparent; box-shadow: none; color: var(--text-2); }
-.picker.compact:hover { background-color: var(--fill-2); color: var(--text); }
+.opt-select:focus-visible { outline: none; box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--accent) 35%, transparent), inset 0 0 0 1px var(--accent); }
+.opt-select.compact { height: 24px; padding: 0 22px 0 8px; font-size: 12px; border-radius: 7px; background-position: right 7px center; background-color: transparent; box-shadow: none; color: var(--text-2); }
+.opt-select.compact:hover { background-color: var(--fill-2); color: var(--text); }
 input[type="text"].picker-other { width: 190px; height: 30px; padding: 0 8px; font-size: 12.5px; }
 input[type="text"].picker-other.compact { width: 150px; height: 24px; font-size: 12px; }
 
 .run-options { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.9fr); gap: 12px; align-items: start; }
-.run-options .picker:not(.compact) { width: 100%; }
+.run-options .opt-select:not(.compact) { width: 100%; }
 .run-options .picker-wrap { display: flex; flex-direction: column; align-items: stretch; }
 .run-options input[type="text"].picker-other { width: 100%; }
 @media (max-width: 640px) { .run-options { grid-template-columns: 1fr; } }

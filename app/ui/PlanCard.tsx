@@ -57,7 +57,7 @@ export default function PlanCard({ thread, event, open }: { thread: ThreadView; 
         <div className="plan-actions">
           <label className="plan-mode">
             <span>Then work in</span>
-            <select className="picker compact" value={mode} onChange={(e) => setMode(e.target.value as PermissionMode)} aria-label="Mode after approving">
+            <select className="opt-select compact" value={mode} onChange={(e) => setMode(e.target.value as PermissionMode)} aria-label="Mode after approving">
               {PLAN_NEXT_OPTIONS.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}

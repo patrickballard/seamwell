@@ -25,6 +25,7 @@ import type { Prefs } from "../prefs";
 import { DriftError, isDrift } from "./shape";
 import type { BoardData, CallRecord, Connector, ErrorKind, FetchResult, ItemKind, Http, InboxItem, RunRecord, ServiceId, ServiceSnapshot, Tone } from "./types";
 import { DAY, HttpError, makeLiveHttp, traceHttp } from "./util";
+import { exhausted, paceMs } from "./pace";
 
 /** In catalogue order (lib/board/catalog.ts), which is the board's order until someone picks their own. */
 export const CONNECTORS: Connector[] = [
@@ -158,12 +159,17 @@ export function demoHttpFor(c: Connector, now: number): Http {
   return own ? async (url) => own.http(url, now) : demoHttp(now);
 }
 
-/** Cached for a minute so the board can refresh often without hammering the APIs. */
+/** Cached for a minute (longer when a rate limit is low) so the board can refresh often without hammering the APIs. */
 async function snapshot(c: Connector, force: boolean): Promise<ServiceSnapshot | null> {
   const cfg = configFor(c.id);
   if (!cfg) return null;
   const hit = cache.get(c.id);
-  if (!force && hit && Date.now() - hit.fetchedAt < TTL) return hit;
+  const last = runs.get(c.id);
+  const now0 = Date.now();
+  // Kept longer when the tool's rate limit is running low, and not refetched at all, even on Refresh,
+  // once there aren't enough requests left for a fetch before the limit resets.
+  const ttl = last && !DEMO ? paceMs(last.calls, now0) : TTL;
+  if (hit && (!force || (last && !DEMO && exhausted(last.calls, now0))) && now0 - hit.fetchedAt < ttl) return hit;
   let p = inflight.get(c.id);
   if (!p) {
     const now = Date.now();

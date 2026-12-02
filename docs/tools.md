@@ -6,7 +6,7 @@ Generated from the connectors by `npm run docs:tools`. Every connection is read-
 
 | Tool | What the board shows | Token |
 | --- | --- | --- |
-| **GitHub** (Beta) | Pull requests and Actions runs | Create a fine-grained personal access token for this one repository with read-only access to Metadata, Pull requests and Actions. [Create one](https://github.com/settings/personal-access-tokens/new). Fields: Repository, Access token (optional). |
+| **GitHub** | Pull requests and Actions runs | Create a fine-grained personal access token for this one repository with read-only access to Metadata, Pull requests and Actions. [Create one](https://github.com/settings/personal-access-tokens/new). Fields: Repository, Access token (optional). |
 | **GitLab** (Beta) | Merge requests and pipelines | Create a personal access token under User settings → Access tokens with only the read_api scope. A project access token with the Reporter role and read_api also works. [Create one](https://gitlab.com/-/user_settings/personal_access_tokens). Fields: Project, Access token, GitLab URL (optional). |
 
 ## Hosting & deploys

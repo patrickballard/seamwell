@@ -55,6 +55,37 @@ test("GitHub: busy repos are capped and summarised instead of flooding the inbox
   assert.equal(s.items.length, 2);
 });
 
+test("GitHub: in a busy repo, main's CI covers the week, not just the latest page", async () => {
+  const run = (i: number, name: string, branch: string, conclusion: string, ago: number) => ({ id: i, name, head_branch: branch, status: "completed", conclusion, created_at: new Date(NOW - ago).toISOString(), run_number: i, html_url: "#", head_sha: `r${i}` });
+  const urls: string[] = [];
+  const http = async (url: string) => {
+    urls.push(url);
+    if (url.endsWith("/repos/busy/repo")) return { default_branch: "main", html_url: "https://github.com/busy/repo" };
+    if (url.includes("/pulls")) return [];
+    // The default branch's own runs reach back further than the all-branch page.
+    if (url.includes("branch=main")) return { total_count: 2, workflow_runs: [run(1, "CI", "main", "success", HOUR), run(9, "Nightly", "main", "failure", 2 * DAY)] };
+    return { total_count: 1400, workflow_runs: [run(1, "CI", "main", "success", HOUR), run(2, "CI", "feature", "success", HOUR)] };
+  };
+  const s = await runConnector(byId.github, { repo: "busy/repo" }, http, NOW);
+  assert.equal(s.ok, true, s.error);
+  assert.equal(metric(s, "ci").value, "1 failing");
+  assert.equal(metric(s, "ci").sub, "2 workflows");
+  assert.deepEqual(s.items.map((i) => i.title), ["Nightly failing on main"]);
+  assert.equal(metric(s, "runs").sub, "0 failed in the latest 2", "the run counts still describe the page");
+  assert.equal(urls.length, 4);
+
+  // A quiet repo, where one page holds every run, makes no extra request.
+  urls.length = 0;
+  const quiet = async (url: string) => {
+    urls.push(url);
+    if (url.endsWith("/repos/busy/repo")) return { default_branch: "main", html_url: "#" };
+    if (url.includes("/pulls")) return [];
+    return { total_count: 1, workflow_runs: [run(1, "CI", "main", "success", HOUR)] };
+  };
+  await runConnector(byId.github, { repo: "busy/repo" }, quiet, NOW);
+  assert.equal(urls.length, 3);
+});
+
 test("GitHub: a malformed repository name is a readable error", async () => {
   const snap = await runConnector(byId.github, { repo: "acme", token: "x" }, demoHttp(NOW), NOW);
   assert.equal(snap.ok, false);

@@ -60,13 +60,28 @@ export const github: Connector = {
         expectShape("GitHub", "workflow runs list", r, RUNS),
       ),
     ]);
-    const runs: any[] = runsRes.workflow_runs ?? [];
+    const page: any[] = runsRes.workflow_runs ?? [];
     // Busy repos have more runs than one page holds; the API still reports the true total.
-    const runTotal: number = typeof runsRes.total_count === "number" ? runsRes.total_count : runs.length;
-    const runsTruncated = runTotal > runs.length;
+    const runTotal: number = typeof runsRes.total_count === "number" ? runsRes.total_count : page.length;
+    const runsTruncated = runTotal > page.length;
     const prsTruncated = pulls.length >= 100;
     const openBranches = new Set<string>(pulls.map((p: any) => p.head?.ref).filter(Boolean));
     const defaultBranch: string = repo.default_branch;
+
+    // In a busy repo the latest 100 runs can cover only a few hours, so a workflow that last ran on
+    // the default branch days ago would be missed. Fetch that branch's own runs as well.
+    let runs = page;
+    if (runsTruncated && defaultBranch) {
+      const since = new Date(now - 7 * DAY).toISOString().slice(0, 10);
+      const onDefault = expectShape(
+        "GitHub",
+        "workflow runs list",
+        await http(`${base}/actions/runs?branch=${encodeURIComponent(defaultBranch)}&status=completed&per_page=100&created=>=${since}`, { headers }),
+        RUNS,
+      );
+      const seen = new Set(page.map((r) => r.id));
+      runs = [...page, ...(onDefault.workflow_runs ?? []).filter((r: any) => !seen.has(r.id))];
+    }
 
     // CI health: the latest completed run of each workflow on the default branch.
     const latestOnDefault = new Map<string, any>();
@@ -135,10 +150,10 @@ export const github: Connector = {
           label: "Workflow runs, 7 days",
           value: fmtInt(runTotal),
           sub: runsTruncated
-            ? `${runs.filter((r) => r.conclusion === "failure").length} failed in the latest ${runs.length}`
-            : `${runs.filter((r) => r.conclusion === "failure").length} failed`,
+            ? `${page.filter((r) => r.conclusion === "failure").length} failed in the latest ${page.length}`
+            : `${page.filter((r) => r.conclusion === "failure").length} failed`,
           // A partial page would draw a false trend, so only chart when we have every run.
-          series: runsTruncated ? undefined : dailyBuckets(runs.map((r) => Date.parse(r.created_at)), now, 7),
+          series: runsTruncated ? undefined : dailyBuckets(page.map((r) => Date.parse(r.created_at)), now, 7),
         },
       ],
       items: [
