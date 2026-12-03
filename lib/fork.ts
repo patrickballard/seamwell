@@ -1,9 +1,10 @@
+import { caps } from "./agent-info";
 import type { Thread, ThreadEvent } from "./types";
 
 /**
  * Forking a thread: a new thread that starts from the parent's current files, on its own branch
  * and worktree. Claude Code carries the conversation over with `--resume <session> --fork-session`.
- * Codex can't fork a session from `codex exec`, so its first message carries the parent's last summary.
+ * Other agents start fresh, so the first message carries the parent's task and last summary.
  */
 
 /** sw/<first four words of the title>-<id>, like new threads. */
@@ -22,7 +23,7 @@ export function forkBranch(title: string, id: string): string {
 
 /** True when the fork can continue the parent's own conversation. */
 export function canResume(parent: Pick<Thread, "agent" | "sessionId">): boolean {
-  return parent.agent === "claude" && !!parent.sessionId;
+  return caps(parent.agent).forkSession && !!parent.sessionId;
 }
 
 /** The fork's first message: yours as is when the session carries over, else with the parent's task and last summary ahead of it. */

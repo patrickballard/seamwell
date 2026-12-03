@@ -1,4 +1,5 @@
 // Model and reasoning-effort choices per agent. Browser-safe: the pickers and the server both use it.
+import { AGENTS } from "./agent-info";
 import type { AgentId } from "./types";
 
 export interface Choice {
@@ -6,6 +7,18 @@ export interface Choice {
   label: string;
   help?: string;
 }
+
+function agentDefault(id: AgentId): Choice[] {
+  return [{ id: "", label: "Default", help: `Whatever ${AGENTS[id].label} is set to` }];
+}
+
+/** ACP agents: matched against the reasoning levels the agent offers, by id or name. */
+const LEVELS: Choice[] = [
+  { id: "", label: "Default" },
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
+];
 
 /** A short list per agent. "Default" (empty id) passes nothing, so the agent uses its own setting. */
 export const MODELS: Record<AgentId, Choice[]> = {
@@ -21,9 +34,15 @@ export const MODELS: Record<AgentId, Choice[]> = {
     { id: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
     { id: "gpt-6.2-astra", label: "GPT-6.2 Astra" },
   ],
+  // ACP agents list their models when a session starts; type one in, or leave the agent's default.
+  gemini: agentDefault("gemini"),
+  antigravity: agentDefault("antigravity"),
+  grok: agentDefault("grok"),
+  cursor: agentDefault("cursor"),
+  opencode: agentDefault("opencode"),
 };
 
-/** Claude Code: `--effort`. Codex: `-c model_reasoning_effort=`. Not every model takes every level. */
+/** Claude Code: `--effort`. Codex: `-c model_reasoning_effort=`. ACP agents: their reasoning option. Not every model takes every level. */
 export const EFFORTS: Record<AgentId, Choice[]> = {
   claude: [
     { id: "", label: "Default" },
@@ -38,7 +57,13 @@ export const EFFORTS: Record<AgentId, Choice[]> = {
     { id: "low", label: "Low" },
     { id: "medium", label: "Medium" },
     { id: "high", label: "High" },
+    { id: "xhigh", label: "Extra high" },
   ],
+  gemini: LEVELS,
+  antigravity: LEVELS,
+  grok: LEVELS,
+  cursor: LEVELS,
+  opencode: LEVELS,
 };
 
 // A model name goes on the command line as its own argument. It must not start with "-" (it would

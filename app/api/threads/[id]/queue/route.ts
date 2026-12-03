@@ -31,7 +31,7 @@ function fail(e: unknown) {
  * ended as you pressed Queue), it's sent straight away.
  *
  * Or sends one queued message now: `{ send: id }`. While the agent is working, that steers it: the
- * message goes into the running turn (Claude Code only) and the agent reads it after its current
+ * message goes into the running turn (agents that take messages mid-turn) and the agent reads it after its current
  * tool calls. While idle, it starts the next turn with that message.
  */
 export async function POST(req: Request, ctx: Ctx) {

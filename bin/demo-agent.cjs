@@ -106,7 +106,7 @@ async function generic(prompt) {
   const first = prompt.trim().split("\n")[0].slice(0, 120);
   fs.appendFileSync("NOTES.md", `- ${new Date().toISOString().slice(0, 10)}: ${first}\n`);
   await tool("Write", { file_path: "NOTES.md" }, "File updated: NOTES.md");
-  await say(`Noted the task in NOTES.md, so the **Changes** tab has something to show. Connect a real agent (Claude Code or Codex) and run \`npx seamwell\` without \`--demo\` to have it do the work.`);
+  await say(`Noted the task in NOTES.md, so the **Changes** tab has something to show. Install a real agent (Claude Code, Codex, Gemini CLI, Grok Build, OpenCode and others) and run \`npx seamwell\` without \`--demo\` to have it do the work.`);
 }
 
 /** Plan first (`--permission-mode plan`): reads, then presents a plan the way Claude Code does, through ExitPlanMode. */

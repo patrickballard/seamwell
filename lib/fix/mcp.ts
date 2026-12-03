@@ -3,6 +3,7 @@ import path from "node:path";
 import { usesApprovals } from "../agents";
 import type { ServiceId } from "../board/types";
 import { DATA_DIR } from "../store";
+import { pluginServers } from "../plugins-server";
 import type { Thread } from "../types";
 
 /** Claude Code's MCP config format (`--mcp-config`). */
@@ -39,7 +40,14 @@ export function serviceServer(id: ServiceId, cfg: Record<string, string>): McpSe
       return {
         type: "http",
         url: "https://api.githubcopilot.com/mcp/",
-        headers: { Authorization: `Bearer ${cfg.token}`, "X-MCP-Readonly": "true" },
+        // Lockdown hides content from people without push access (prompt injection through issues);
+        // the toolsets are the ones a fix needs.
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          "X-MCP-Readonly": "true",
+          "X-MCP-Lockdown": "true",
+          "X-MCP-Toolsets": "repos,issues,pull_requests,actions",
+        },
       };
     case "sentry": {
       const host = new URL(cfg.host || "https://sentry.io").host;
@@ -47,7 +55,8 @@ export function serviceServer(id: ServiceId, cfg: Record<string, string>): McpSe
         type: "stdio",
         command: "npx",
         args: ["-y", "@sentry/mcp-server@0.51.0"],
-        env: { SENTRY_ACCESS_TOKEN: cfg.token, SENTRY_HOST: host, PATH: process.env.PATH ?? "" },
+        // Newer releases read SENTRY_AUTH_TOKEN; older ones SENTRY_ACCESS_TOKEN.
+        env: { SENTRY_AUTH_TOKEN: cfg.token, SENTRY_ACCESS_TOKEN: cfg.token, SENTRY_HOST: host, PATH: process.env.PATH ?? "" },
       };
     }
     case "stripe":
@@ -65,7 +74,7 @@ export function serviceServer(id: ServiceId, cfg: Record<string, string>): McpSe
       return {
         type: "http",
         url: "https://mcp.posthog.com/mcp",
-        headers: { Authorization: `Bearer ${cfg.token}` },
+        headers: { Authorization: `Bearer ${cfg.token}`, "x-posthog-read-only": "true" },
       };
     case "vercel":
       return null; // Vercel's MCP server needs an interactive OAuth sign-in.
@@ -91,6 +100,20 @@ export function serviceNote(id: ServiceId): string {
   }
 }
 
+/** The vendor tool servers and plugins the thread asked for, by name. Seamwell's own approval server isn't included. */
+export function threadServers(
+  thread: Thread,
+  configFor: (id: ServiceId) => Record<string, string> | undefined,
+): Record<string, McpServer> {
+  const servers: Record<string, McpServer> = pluginServers(thread);
+  for (const id of thread.mcp ?? []) {
+    const cfg = configFor(id);
+    const server = cfg && serviceServer(id, cfg);
+    if (server) servers[id] = server;
+  }
+  return servers;
+}
+
 /**
  * Writes the thread's MCP config (mode 600: it contains tokens) and returns its path, or undefined
  * when there is nothing to mount. Seamwell's own server is mounted in "ask" mode for approvals.
@@ -110,11 +133,7 @@ export function writeMcpConfig(
       timeout: Number(APPROVAL_WAIT_MS),
     };
   }
-  for (const id of thread.mcp ?? []) {
-    const cfg = configFor(id);
-    const server = cfg && serviceServer(id, cfg);
-    if (server) servers[id] = server;
-  }
+  Object.assign(servers, threadServers(thread, configFor));
   if (!Object.keys(servers).length) return undefined;
 
   const dir = path.join(DATA_DIR, "mcp");

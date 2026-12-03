@@ -1,5 +1,6 @@
 "use client";
 
+import { AGENTS } from "@/lib/agent-info";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BoardData, InboxItem, ServiceId } from "@/lib/board/types";
 import { findShortcut, formatBinding, matches, type CommandId, type Scope } from "@/lib/shortcuts";
@@ -21,7 +22,7 @@ import ThreadPane from "./ThreadPane";
 import Usage from "./Usage";
 import { useAppearance, usePrefs } from "./usePrefs";
 
-const AGENT_LABEL: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
+const AGENT_LABEL: Record<string, string> = Object.fromEntries(Object.values(AGENTS).map((a) => [a.id, a.label]));
 
 export function ago(ts: number) {
   const s = Math.round((Date.now() - ts) / 1000);
@@ -398,13 +399,20 @@ export default function App() {
           </div>
         )}
         <div className="side-foot" aria-label="Agent CLIs">
-          {agents.map((a) => (
-            <span key={a.id} title={a.version} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span className={`dot ${a.installed ? "ok" : ""}`} />
-              {a.label}
-              {!a.installed && <span style={{ color: "var(--text-3)" }}>not installed</span>}
+          {agents
+            .filter((a) => a.installed || a.id === "claude")
+            .map((a) => (
+              <span key={a.id} title={a.version} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span className={`dot ${a.installed ? "ok" : ""}`} />
+                {a.label}
+                {!a.installed && <span style={{ color: "var(--text-3)" }}>not installed</span>}
+              </span>
+            ))}
+          {agents.some((a) => !a.installed && a.id !== "claude") && (
+            <span style={{ color: "var(--text-3)" }} title={agents.filter((a) => !a.installed).map((a) => a.label).join(", ")}>
+              {agents.filter((a) => !a.installed && a.id !== "claude").length} more agents available to install
             </span>
-          ))}
+          )}
           <button className="side-keys" onClick={() => setShortcuts(true)}>
             Keyboard shortcuts <kbd>{formatBinding("mod+/", mac)}</kbd>
           </button>

@@ -93,3 +93,16 @@ input[type="text"].picker-other.compact { width: 150px; height: 24px; font-size:
 .plan-card:not(.open) .plan-body { max-height: 260px; overflow: auto; }
 .plan-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .plan-mode { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); }
+
+/* Agents you can install, under the agent picker. */
+.more-agents { margin-top: 8px; font-size: 12px; color: var(--text-2); }
+.more-agents summary { cursor: pointer; }
+.more-agents ul { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
+.more-agents li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.more-agents li small { color: var(--text-3); }
+.more-agents code { font-size: 11px; background: var(--fill, rgba(127,127,127,.12)); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+
+/* Plugins, in the new-thread and fix sheets. */
+.plugins > summary { cursor: pointer; }
+.plugin-group { margin-top: 6px; }
+.plugin-group > .hint { display: block; margin-bottom: 2px; }

@@ -1,14 +1,14 @@
 import type { CodeRef, Impact, ItemKind, ServiceId } from "./board/types";
 import type { Tokens } from "./usage";
 
-export type AgentId = "claude" | "codex";
+export type AgentId = "claude" | "codex" | "gemini" | "antigravity" | "grok" | "cursor" | "opencode";
 
 /**
  * "edits": edits files; anything that would need approval is refused.
- * "ask": edits files; anything else (commands, MCP tools) waits for you to approve it in Seamwell. Claude Code only.
+ * "ask": edits files; anything else (commands, MCP tools) waits for you to approve it in Seamwell. Agents with approvals only.
  * "full": no prompts at all (the worktree is the sandbox).
  * "plan": reads and plans without editing (`--permission-mode plan`). Approving the plan switches the
- *   thread to its `planNext` mode. Claude Code only.
+ *   thread to its `planNext` mode.
  */
 export type PermissionMode = "edits" | "ask" | "full" | "plan";
 
@@ -50,6 +50,8 @@ export interface Thread {
   archived?: boolean;
   /** Services whose MCP servers are mounted for this thread. */
   mcp?: ServiceId[];
+  /** Built-in plugins (lib/plugins.ts): tool servers mounted and skills written into the worktree. */
+  plugins?: string[];
   /** The inbox item this thread was started from. */
   source?: ThreadSource;
   /** Whether the fix worked, checked on each board refresh once the thread is archived or merged. */
@@ -70,7 +72,7 @@ export interface Thread {
   model?: string;
   /** Reasoning effort (`--effort` / `-c model_reasoning_effort=`). Unset: the agent's own default. */
   effort?: string;
-  /** Stop the agent once the thread's total cost reaches this many dollars. Claude Code only. */
+  /** Stop the agent once the thread's total cost reaches this many dollars. Agents that report cost only. */
   spendCap?: number;
   /** Set when the spend cap stopped the thread; cleared when you raise the cap. */
   capped?: { at: number; interrupted: boolean };
@@ -86,6 +88,12 @@ export interface Thread {
   forkedFrom?: { id: string; title: string };
   /** Claude Code: the next turn resumes the parent's session as a new one (`--fork-session`). Cleared once it has its own session. */
   forkSession?: boolean;
+  /** Agents that report session totals (Codex after a resume): the last totals, so each turn's share can be worked out. */
+  agentTotals?: Tokens;
+  /** A helper thread started from another: a second-opinion review, or a race on the same task. */
+  team?: { role: "review" | "race"; of: { id: string; title: string; agent: AgentId } };
+  /** Hand-offs between agents in this thread, oldest first. */
+  handoffs?: { from: AgentId; to: AgentId; at: number }[];
   /** Watch PR: send Fix CI or Address comments to the agent on its own. Opt-in, per thread. */
   watch?: PrWatch;
   /** Kept at the top of the sidebar. Missing means not pinned. */

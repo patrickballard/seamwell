@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { AGENTS, type AgentCaps } from "./agent-info";
 import type { AgentId, AgentInfo, NewEvent, PermissionMode } from "./types";
 import { claudeModel, claudeTokens, codexTokens } from "./usage";
 
@@ -38,28 +39,26 @@ export interface TurnInput {
 }
 
 /**
- * An adapter launches the user's own installed agent CLI headlessly and turns its
- * JSON-lines output into Seamwell's normalised events. The prompt goes in on stdin.
+ * An adapter launches the user's own installed agent CLI. Headless adapters turn its JSON-lines
+ * output into Seamwell's normalised events, with the prompt on stdin. ACP adapters (`acp: true`)
+ * only say how to start the agent's ACP server; lib/acp.ts does the rest.
  */
 export interface AgentAdapter {
   id: AgentId;
   label: string;
   bin: string;
+  caps: AgentCaps;
+  /** Speaks the Agent Client Protocol: `args` starts its ACP server. */
+  acp?: boolean;
   /** True when each turn's reported cost is the session total so far, not that turn alone. */
   costIsCumulative?: boolean;
-  /** Whether results carry a dollar cost, so a spend cap can work. */
-  reportsCost?: boolean;
-  /** Supports the "plan" permission mode. */
-  supportsPlan?: boolean;
-  /**
-   * stdin takes one JSON message per line and stays open until the turn's result, so more messages
-   * can be sent while the agent works (steering). Otherwise the prompt is written and stdin closed.
-   */
-  streamInput?: boolean;
+  /** True when each turn's reported tokens are the session totals so far. */
+  tokensAreCumulative?: boolean;
   args(o: TurnOptions): string[];
-  /** What to write to stdin for one message. */
-  input(m: TurnInput): string;
-  parse(line: string, emit: (e: NewEvent) => void, setSession: (id: string) => void): void;
+  /** Headless: what to write to stdin for one message. */
+  input?(m: TurnInput): string;
+  /** Headless: one line of the agent's output. */
+  parse?(line: string, emit: (e: NewEvent) => void, setSession: (id: string) => void): void;
 }
 
 /** Claude Code's permission mode for each of Seamwell's. */
@@ -67,9 +66,18 @@ export function claudePermissionMode(p: PermissionMode): string {
   return p === "full" ? "bypassPermissions" : p === "plan" ? "plan" : "acceptEdits";
 }
 
-/** Whether a mode sends permission prompts to Seamwell's approval tool (Claude Code only). */
+/** Whether a mode sends Claude Code's permission prompts to Seamwell's approval tool. */
 export function usesApprovals(p: PermissionMode): boolean {
   return p === "ask" || p === "plan";
+}
+
+/** The permission mode a thread gets for an agent: modes it can't do fall back to "edits". */
+export function permissionFor(agent: AgentId, p: unknown): PermissionMode {
+  const c = AGENTS[agent].caps;
+  if (p === "full") return "full";
+  if (p === "ask" && c.approvals) return "ask";
+  if (p === "plan" && c.plan) return "plan";
+  return "edits";
 }
 
 /**
@@ -104,10 +112,8 @@ const claude: AgentAdapter = {
   id: "claude",
   label: DEMO_AGENT ? "Demo agent" : "Claude Code",
   bin: DEMO_AGENT ? binPath(DEMO_AGENT, "claude") : binPath(process.env.SEAMWELL_CLAUDE_BIN, "claude"),
+  caps: AGENTS.claude.caps,
   costIsCumulative: true,
-  reportsCost: true,
-  supportsPlan: true,
-  streamInput: true,
   args({ sessionId, permission, mcpConfigPath, approvalTool, model, effort, budgetUsd }) {
     // stream-json input carries images as content blocks and lets Seamwell send more messages mid-turn.
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--input-format", "stream-json"];
@@ -173,18 +179,22 @@ const claude: AgentAdapter = {
 };
 
 /**
- * Codex: `codex exec --json`, resumed with `codex exec resume <thread>`.
- * Written against the documented `exec --json` event shapes; not yet run against a live install.
- * Its JSON output reports tokens but no dollar cost, so a spend cap can't be enforced for it.
+ * Codex: `codex exec --json`, resumed with `codex exec resume <thread>`. Checked against Codex 0.173.
+ * Its JSON output reports tokens but no dollar cost, so a spend cap can't be enforced for it. After a
+ * resume, the tokens it reports are the session's totals.
  */
 const codex: AgentAdapter = {
   id: "codex",
   label: "Codex",
   bin: binPath(process.env.SEAMWELL_CODEX_BIN, "codex"),
+  caps: AGENTS.codex.caps,
+  tokensAreCumulative: true,
   args({ sessionId, permission, model, effort, imagePaths }) {
     const args = ["exec", "--json"];
-    // Codex has no external approval hook in exec mode, so "ask" runs like "edits" (workspace-write sandbox).
-    args.push(permission === "full" ? "--dangerously-bypass-approvals-and-sandbox" : "--full-auto");
+    // Codex has no external approval hook in exec mode. Plan runs in a read-only sandbox; everything
+    // else that isn't "full" can write inside the worktree only.
+    if (permission === "full") args.push("--dangerously-bypass-approvals-and-sandbox");
+    else args.push("--sandbox", permission === "plan" ? "read-only" : "workspace-write");
     if (model) args.push("-m", model);
     if (effort) args.push("-c", `model_reasoning_effort=${effort}`);
     if (sessionId) args.push("resume", sessionId);
@@ -210,7 +220,9 @@ const codex: AgentAdapter = {
         break;
       case "item.started":
         if (item.type === "command_execution") {
-          emit({ kind: "tool_call", tool: "shell", callId: item.id, input: { command: item.command } });
+          emit({ kind: "tool_call", tool: "Bash", callId: item.id, input: { command: item.command } });
+        } else if (item.type === "mcp_tool_call") {
+          emit({ kind: "tool_call", tool: `${item.server}.${item.tool}`, callId: item.id, input: item.arguments });
         }
         break;
       case "item.completed":
@@ -219,24 +231,38 @@ const codex: AgentAdapter = {
             emit({ kind: "text", text: item.text });
             break;
           case "reasoning":
-            emit({ kind: "reasoning", text: item.text });
+            if (item.text?.trim()) emit({ kind: "reasoning", text: item.text });
             break;
           case "command_execution":
             emit({
               kind: "tool_result",
               callId: item.id,
               output: item.aggregated_output ?? "",
-              isError: typeof item.exit_code === "number" && item.exit_code !== 0,
+              isError: item.status === "failed" || (typeof item.exit_code === "number" && item.exit_code !== 0),
             });
             break;
-          case "file_change":
-            emit({ kind: "tool_call", tool: "apply_patch", callId: item.id, input: { changes: item.changes } });
+          case "file_change": {
+            const changes: any[] = Array.isArray(item.changes) ? item.changes : [];
+            emit({ kind: "tool_call", tool: "apply_patch", callId: item.id, input: { changes } });
+            emit({
+              kind: "tool_result",
+              callId: item.id,
+              output: changes.map((c) => `${c.kind ?? "update"} ${c.path}`).join("\n"),
+              isError: item.status === "failed",
+            });
             break;
+          }
           case "mcp_tool_call":
-            emit({ kind: "tool_call", tool: `${item.server}.${item.tool}`, callId: item.id, input: item.arguments });
+            emit({
+              kind: "tool_result",
+              callId: item.id,
+              output: item.error?.message ?? contentToText(item.result?.content ?? item.result ?? ""),
+              isError: item.status === "failed" || !!item.error,
+            });
             break;
           case "error":
-            emit({ kind: "error", text: item.message });
+            // Item-level errors are warnings (a retried request, a skipped config); the turn goes on.
+            emit({ kind: "status", text: item.message });
             break;
         }
         break;
@@ -244,16 +270,39 @@ const codex: AgentAdapter = {
         emit({ kind: "result", tokens: codexTokens(m.usage) });
         break;
       case "turn.failed":
-        emit({ kind: "error", text: m.error?.message ?? "Turn failed" });
+        emit({ kind: "result", isError: true, text: m.error?.message ?? "The turn failed." });
         break;
       case "error":
-        emit({ kind: "error", text: m.message ?? "Codex error" });
+        // Stream errors Codex retries on its own (reconnecting…). A real failure ends with turn.failed.
+        emit({ kind: "status", text: m.message ?? "Codex error" });
         break;
     }
   },
 };
 
-export const ADAPTERS: Record<AgentId, AgentAdapter> = { claude, codex };
+/** An agent with a native ACP server. `bin` can be overridden with SEAMWELL_<ID>_BIN. */
+function acpAgent(id: AgentId, bin: string, args: string[]): AgentAdapter {
+  const meta = AGENTS[id];
+  return {
+    id,
+    label: meta.label,
+    bin: binPath(process.env[`SEAMWELL_${id.toUpperCase()}_BIN`], bin),
+    caps: meta.caps,
+    acp: true,
+    costIsCumulative: true,
+    args: () => args,
+  };
+}
+
+export const ADAPTERS: Record<AgentId, AgentAdapter> = {
+  claude,
+  codex,
+  gemini: acpAgent("gemini", "gemini", ["--acp"]),
+  antigravity: acpAgent("antigravity", "agy", ["acp"]),
+  grok: acpAgent("grok", "grok", ["agent", "stdio"]),
+  cursor: acpAgent("cursor", "cursor-agent", ["acp"]),
+  opencode: acpAgent("opencode", "opencode", ["acp"]),
+};
 
 export function isAgentId(v: unknown): v is AgentId {
   return typeof v === "string" && v in ADAPTERS;

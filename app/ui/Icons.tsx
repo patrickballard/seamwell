@@ -85,6 +85,15 @@ export const IconPlug = (p: P) => (
     <path d="M7.5 3v3.5M12.5 3v3.5M5.5 6.5h9v2.5a4.5 4.5 0 0 1-9 0zM10 13.5V17" />
   </Svg>
 );
+/** Two people: bring in another agent. */
+export const IconUsers = (p: P) => (
+  <Svg {...p}>
+    <circle cx="7.5" cy="7" r="2.5" />
+    <path d="M3 16c0-2.5 2-4.2 4.5-4.2S12 13.5 12 16" />
+    <circle cx="13.5" cy="6.5" r="2" />
+    <path d="M13.5 10.8c2 0 3.5 1.4 3.5 3.7" />
+  </Svg>
+);
 export const IconBranch = (p: P) => (
   <Svg {...p}>
     <circle cx="6" cy="5" r="1.8" />

@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import type { InboxItem, ServiceId } from "@/lib/board/types";
 import type { ContextPack } from "@/lib/fix/context";
+import { agentLabel, caps } from "@/lib/agent-info";
 import type { AgentId, AgentInfo, PermissionMode, ThreadView } from "@/lib/types";
 import { IconBranch, IconChevron, IconDoc, ToneGlyph } from "./Icons";
 import { AgentChoices, PermissionChoices, PrepareOption, requestNotifications, useLastRepo, usePrepare } from "./NewThread";
+import { PluginChoices, usePlugins } from "./Plugins";
 import { PlanNextChoice, RunOptions, useRunOptions } from "./RunOptions";
 import { ServiceChip } from "./ServiceChip";
 import Sheet from "./Sheet";
@@ -36,6 +38,7 @@ export default function FixDialog({
   const [permission, setPermission] = useState<PermissionMode>("ask");
   const [planNext, setPlanNext] = useState<PermissionMode>("ask");
   const run = useRunOptions(agent);
+  const [plugins, setPlugins] = usePlugins();
   const [prepare, setPrepare] = usePrepare();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -90,7 +93,8 @@ export default function FixDialog({
           ...run.body,
           prompt,
           title: pack.title,
-          mcp: agent === "claude" ? [...mcp] : [],
+          mcp: caps(agent).mcp ? [...mcp] : [],
+          plugins,
           source: { service: item.service, itemId: item.id, title: item.title },
         }),
       });
@@ -187,8 +191,8 @@ export default function FixDialog({
                       <input
                         type="checkbox"
                         id={`mcp-${o.id}`}
-                        disabled={!o.available || agent !== "claude"}
-                        checked={mcp.has(o.id) && agent === "claude"}
+                        disabled={!o.available || !caps(agent).mcp}
+                        checked={mcp.has(o.id) && caps(agent).mcp}
                         onChange={(e) =>
                           setMcp((s) => {
                             const n = new Set(s);
@@ -200,7 +204,7 @@ export default function FixDialog({
                       />
                       <span>
                         {o.label}
-                        <small>{agent !== "claude" ? "Claude Code threads only" : o.note}</small>
+                        <small>{!caps(agent).mcp ? `${agentLabel(agent)} can't mount tool servers when run by Seamwell` : o.note}</small>
                       </span>
                     </label>
                   ))}
@@ -220,7 +224,7 @@ export default function FixDialog({
               <fieldset className="field">
                 <legend className="field-label">Permissions</legend>
                 <PermissionChoices value={permission} agent={agent} onChange={setPermission} />
-                {permission === "plan" && <PlanNextChoice name="fix-plan-next" value={planNext} onChange={setPlanNext} />}
+                {permission === "plan" && <PlanNextChoice name="fix-plan-next" agent={agent} value={planNext} onChange={setPlanNext} />}
               </fieldset>
               <RunOptions
                 idPrefix="fix"
@@ -232,6 +236,7 @@ export default function FixDialog({
                 onEffort={run.setEffort}
                 onCap={run.setCap}
               />
+              <PluginChoices agent={agent} value={plugins} onChange={setPlugins} />
               <PrepareOption id="fix-prepare" value={prepare} onChange={setPrepare} />
             </>
           )}

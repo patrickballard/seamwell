@@ -1,7 +1,8 @@
 import fs from "node:fs";
+import { cleanPlugins, defaultPlugins } from "@/lib/plugins";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
-import { ADAPTERS, detectAgents, isAgentId, usesApprovals } from "@/lib/agents";
+import { ADAPTERS, detectAgents, isAgentId, permissionFor, usesApprovals } from "@/lib/agents";
 import { AttachmentError, claimAttachments } from "@/lib/attachments";
 import { cleanEffort, cleanModel } from "@/lib/models";
 import { parseCap } from "@/lib/spend";
@@ -76,14 +77,15 @@ export async function POST(req: Request) {
     spendCap: number | string | null;
     planNext: PermissionMode;
     attachments: Attachment[];
+    plugins: string[];
   }>(req);
   const prompt = typeof b.prompt === "string" ? b.prompt.trim() : "";
   const repoPath = typeof b.repoPath === "string" ? b.repoPath.trim() : "";
-  // "ask" and "plan" need Claude Code's permission hook; Codex falls back to "edits".
-  const permission: PermissionMode =
-    b.permission === "full" ? "full" : (b.permission === "ask" || b.permission === "plan") && b.agent === "claude" ? b.permission : "edits";
+  if (!isAgentId(b.agent)) return error(400, "Pick one of the agents.");
+  // Modes the agent can't do (Codex has no approvals) fall back to "edits".
+  const permission: PermissionMode = permissionFor(b.agent, b.permission);
   const planNext: PermissionMode | undefined =
-    permission !== "plan" ? undefined : b.planNext === "edits" || b.planNext === "full" ? b.planNext : "ask";
+    permission !== "plan" ? undefined : permissionFor(b.agent, b.planNext === "edits" || b.planNext === "full" ? b.planNext : "ask");
   const known = new Set(CONNECTORS.map((c) => c.id));
   const mcp = Array.isArray(b.mcp) ? b.mcp.filter((id) => known.has(id) && configFor(id)) : [];
   const source =
@@ -92,13 +94,12 @@ export async function POST(req: Request) {
       : undefined;
 
   if (!prompt) return error(400, "Write a task for the agent.");
-  if (!isAgentId(b.agent)) return error(400, "Pick Claude Code or Codex.");
   const model = cleanModel(b.model);
   if (model === null) return error(400, "That model name doesn't look right. Use letters, numbers, dots and dashes.");
   const effort = cleanEffort(b.agent, b.effort);
   if (effort === null) return error(400, "Pick an effort level from the list.");
-  // Codex doesn't report cost, so a cap couldn't be enforced: it's only kept for Claude Code.
-  const spendCap = ADAPTERS[b.agent].reportsCost ? parseCap(b.spendCap) : null;
+  // Agents that don't report cost can't have a cap enforced, so it's only kept for those that do.
+  const spendCap = ADAPTERS[b.agent].caps.cost ? parseCap(b.spendCap) : null;
   if (spendCap === undefined) return error(400, "Write the spend cap as a dollar amount of at least $0.01, like 5 or 2.50.");
   if (!path.isAbsolute(repoPath)) return error(400, "Use the repository's full path, starting with /.");
   if (!fs.existsSync(repoPath) || !fs.statSync(repoPath).isDirectory()) {
@@ -152,9 +153,10 @@ export async function POST(req: Request) {
     updatedAt: now,
     status: "idle",
     costUsd: 0,
-    mcp: b.agent === "claude" && mcp.length ? mcp : undefined,
+    mcp: ADAPTERS[b.agent].caps.mcp && mcp.length ? mcp : undefined,
+    plugins: cleanPlugins(b.plugins) ?? defaultPlugins(),
     source,
-    mcpToken: usesApprovals(permission) ? randomBytes(24).toString("hex") : undefined,
+    mcpToken: b.agent === "claude" && usesApprovals(permission) ? randomBytes(24).toString("hex") : undefined,
     ...(model ? { model } : {}),
     ...(effort ? { effort } : {}),
     ...(spendCap ? { spendCap } : {}),

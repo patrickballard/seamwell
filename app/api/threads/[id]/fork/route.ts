@@ -56,6 +56,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     status: "idle",
     costUsd: 0,
     mcp: parent.mcp,
+    plugins: parent.plugins,
     allowedTools: parent.allowedTools,
     // Same model, effort and spend cap. The cap counts from zero again for the fork.
     model: parent.model,

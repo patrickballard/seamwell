@@ -3,11 +3,15 @@ import fs from "node:fs";
 import { EventEmitter } from "node:events";
 import readline from "node:readline";
 import { randomBytes } from "node:crypto";
+import { driveAcp } from "./acp";
+import { AGENTS } from "./agent-info";
 import { ADAPTERS, usesApprovals, type TurnInput } from "./agents";
+import { forkPrompt } from "./fork";
 import { attachmentPath } from "./attachments";
 import { configFor } from "./board/service";
-import { APPROVAL_TOOL, APPROVAL_WAIT_MS, writeMcpConfig } from "./fix/mcp";
+import { APPROVAL_TOOL, APPROVAL_WAIT_MS, threadServers, writeMcpConfig } from "./fix/mcp";
 import { pendingCount } from "./pending";
+import { installSkills, skillsNote } from "./plugins-server";
 import { createCheckpoint } from "./checkpoints";
 import { fetchStatus } from "./pr";
 import { fetchComments, pendingComments } from "./pr-comments";
@@ -16,6 +20,7 @@ import { prepareWorktree } from "./setup";
 import { budgetForTurn, capLabel, capMessage, capReached } from "./spend";
 import { appendEvent, getEvents, getThread, patchThread } from "./store";
 import type { Attachment, NewEvent, PermissionMode, Thread, ThreadEvent, ThreadView } from "./types";
+import type { Tokens } from "./usage";
 
 /** What Seamwell tracks about the agent process running a thread's turn. */
 interface Turn {
@@ -31,6 +36,10 @@ interface Turn {
   budgetHit: boolean;
   /** The thread's total reached its cap with this turn. */
   capHit: boolean;
+  /** ACP: the prompt finished, so the process is being closed on purpose. */
+  done?: boolean;
+  /** ACP: asks the agent to stop (session/cancel) before the process is killed. */
+  cancel?: () => void;
 }
 
 const g = globalThis as unknown as {
@@ -122,8 +131,10 @@ function turnInput(threadId: string, prompt: string, attachments: Attachment[]):
 
 /** Builds stdin for one message, reading any images from disk. */
 function encode(thread: Thread, prompt: string, attachments: Attachment[]): string {
+  const adapter = ADAPTERS[thread.agent];
+  if (!adapter.input) return prompt;
   try {
-    return ADAPTERS[thread.agent].input(turnInput(thread.id, prompt, attachments));
+    return adapter.input(turnInput(thread.id, prompt, attachments));
   } catch {
     throw new BusyError("Couldn't read one of the attached images. Remove it and attach it again.");
   }
@@ -154,13 +165,23 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
   const adapter = ADAPTERS[thread.agent];
   const id = thread.id;
   const attachments = opts.attachments ?? [];
-  const cap = adapter.reportsCost ? thread.spendCap : undefined;
+  const cap = adapter.caps.cost ? thread.spendCap : undefined;
   if (capReached(cap, thread.costUsd)) {
     throw new CapError(`This thread reached its ${capLabel(cap!)} spend cap. Raise the cap to continue.`);
   }
-  const payload = encode(thread, prompt, attachments);
+  // Skills go into the worktree each turn (cheap, and survives a restore). A fresh session is told where they are.
+  let note = "";
+  try {
+    const names = installSkills(thread);
+    if (!thread.sessionId) note = skillsNote(names);
+  } catch (e) {
+    record(id, { kind: "status", text: `Couldn't write the skills into the worktree: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}` });
+  }
+  const payload = encode(thread, prompt + note, attachments);
 
-  if (usesApprovals(thread.permission) && !thread.mcpToken) {
+  // Claude Code asks for approvals through Seamwell's own MCP tool, which needs the thread's token.
+  // ACP agents ask over the protocol itself.
+  if (adapter.id === "claude" && usesApprovals(thread.permission) && !thread.mcpToken) {
     thread = update(id, { mcpToken: randomBytes(24).toString("hex") }) ?? thread;
   }
   const mcpConfigPath = adapter.id === "claude" ? writeMcpConfig(thread, origin, configFor) : undefined;
@@ -180,7 +201,7 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
     imagePaths: attachments.map((a) => attachmentPath(id, a)),
   });
   // A forked thread's first turn resumes the parent's Claude Code session as a new session.
-  if (thread.forkSession && thread.sessionId && adapter.id === "claude") args.push("--fork-session");
+  if (thread.forkSession && thread.sessionId && adapter.caps.forkSession) args.push("--fork-session");
   const child = spawn(adapter.bin, args, {
     cwd: thread.worktreePath,
     // Approvals can take a while: give MCP tool calls an hour before the agent gives up waiting.
@@ -192,7 +213,7 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
   procs.set(id, child);
   const turn: Turn = {
     child,
-    inputOpen: !!adapter.streamInput,
+    inputOpen: !!adapter.caps.steer && !adapter.acp,
     permission: thread.permission,
     planCalls: new Set(),
     sawPlan: false,
@@ -221,55 +242,99 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
     child.stdin?.end();
   };
 
-  child.stdin?.on("error", () => {}); // the process may exit before reading stdin
-  if (adapter.streamInput) child.stdin?.write(`${payload}\n`);
-  else child.stdin?.end(payload);
+  const review = thread.team?.role === "review";
+  const onEvent = (e: NewEvent) => {
+    switch (e.kind) {
+      case "plan":
+        if (e.callId) turn.planCalls.add(e.callId);
+        turn.sawPlan = true;
+        // A review runs in plan mode to stay read-only, but what it writes is a review, not a plan to approve.
+        if (review) {
+          if (e.text) record(id, { kind: "text", text: e.text });
+        } else record(id, e);
+        return;
+      case "tool_result":
+        // ExitPlanMode's result is Claude Code (or Seamwell) declining to start work: the card covers it.
+        if (e.callId && turn.planCalls.has(e.callId)) return;
+        break;
+      case "text":
+        turn.sawText = true;
+        break;
+      case "result": {
+        closeInput();
+        if (e.reason === "budget") turn.budgetHit = true;
+        // Plan first, but no ExitPlanMode call: the plan is the agent's last message, so the card points at it.
+        if (turn.permission === "plan" && !review && !e.isError && !turn.sawPlan && turn.sawText) record(id, { kind: "plan" });
+        turn.sawPlan = false;
+        turn.sawText = false;
+        if (e.tokens && adapter.tokensAreCumulative) e = { ...e, tokens: tokenShare(id, e.tokens) };
+        if (e.costUsd) {
+          // Claude Code reports the session's running total, and a resumed session keeps counting.
+          // Store the total on the thread and show this turn's share on the event.
+          const before = getThread(id)?.costUsd ?? 0;
+          const total = adapter.costIsCumulative ? Math.max(before, e.costUsd) : before + e.costUsd;
+          record(id, { ...e, costUsd: total - before });
+          update(id, { costUsd: total });
+          if (capReached(cap, total)) turn.capHit = true;
+        } else record(id, e);
+        return;
+      }
+    }
+    record(id, e);
+  };
+  const setSession = (sessionId: string) => {
+    const cur = getThread(id);
+    if (cur?.sessionId !== sessionId || cur?.forkSession) update(id, { sessionId, forkSession: undefined });
+  };
 
-  readline.createInterface({ input: child.stdout! }).on("line", (line) => {
-    if (!line.trim()) return;
-    adapter.parse(
-      line,
-      (e) => {
-        switch (e.kind) {
-          case "plan":
-            if (e.callId) turn.planCalls.add(e.callId);
-            turn.sawPlan = true;
-            record(id, e);
-            return;
-          case "tool_result":
-            // ExitPlanMode's result is Claude Code (or Seamwell) declining to start work: the card covers it.
-            if (e.callId && turn.planCalls.has(e.callId)) return;
-            break;
-          case "text":
-            turn.sawText = true;
-            break;
-          case "result": {
-            closeInput();
-            if (e.reason === "budget") turn.budgetHit = true;
-            // Plan first, but no ExitPlanMode call: the plan is the agent's last message, so the card points at it.
-            if (turn.permission === "plan" && !e.isError && !turn.sawPlan && turn.sawText) record(id, { kind: "plan" });
-            turn.sawPlan = false;
-            turn.sawText = false;
-            if (e.costUsd) {
-              // Claude Code reports the session's running total, and a resumed session keeps counting.
-              // Store the total on the thread and show this turn's share on the event.
-              const before = getThread(id)?.costUsd ?? 0;
-              const total = adapter.costIsCumulative ? Math.max(before, e.costUsd) : before + e.costUsd;
-              record(id, { ...e, costUsd: total - before });
-              update(id, { costUsd: total });
-              if (capReached(cap, total)) turn.capHit = true;
-            } else record(id, e);
-            return;
-          }
-        }
-        record(id, e);
+  child.stdin?.on("error", () => {}); // the process may exit before reading stdin
+  if (adapter.acp) {
+    driveAcp(
+      child,
+      {
+        threadId: id,
+        label: adapter.label,
+        login: AGENTS[adapter.id].login,
+        cwd: thread.worktreePath,
+        prompt: prompt + note,
+        images: turnInput(id, prompt, attachments).images ?? [],
+        sessionId: thread.sessionId,
+        permission: thread.permission,
+        model: thread.model,
+        effort: thread.effort,
+        servers: threadServers(thread, configFor),
+        carryOver: () => carryOver(id),
+        review,
       },
-      (sessionId) => {
-        const cur = getThread(id);
-        if (cur?.sessionId !== sessionId || cur?.forkSession) update(id, { sessionId, forkSession: undefined });
+      {
+        emit: onEvent,
+        setSession,
+        approve: async (tool, input, signal) => {
+          const { requestApproval } = await import("./approvals");
+          return (await requestApproval(id, tool, input, signal)).allow;
+        },
       },
-    );
-  });
+      (cancel) => (turn.cancel = cancel),
+    )
+      .catch((e) => {
+        // If the agent died on its own, the exit handler has already reported it (with its stderr).
+        if (procs.get(id) === child) record(id, { kind: "error", text: e instanceof Error ? e.message : String(e) });
+      })
+      .finally(() => {
+        // One process per turn: once the prompt is answered (or fails), let it go.
+        turn.done = true;
+        child.stdin?.end();
+        setTimeout(() => {
+          if (procs.get(id) === child) child.kill("SIGTERM");
+        }, 3000);
+      });
+  } else {
+    if (adapter.caps.steer) child.stdin?.write(`${payload}\n`);
+    else child.stdin?.end(payload);
+    readline.createInterface({ input: child.stdout! }).on("line", (line) => {
+      if (line.trim()) adapter.parse?.(line, onEvent, setSession);
+    });
+  }
 
   child.stderr?.on("data", (d: Buffer) => {
     stderr = (stderr + d.toString()).slice(-8000);
@@ -293,6 +358,13 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
         // Either way nothing more runs, queued messages included, until you raise the cap.
         record(id, { kind: "status", text: t?.spendCap ? capMessage(t.spendCap) : "Stopped at the spend cap" });
         update(id, { status: turn.budgetHit ? "stopped" : "idle", capped: { at: Date.now(), interrupted: turn.budgetHit } });
+      } else if (turn.done) {
+        // ACP: the turn ended by Seamwell closing the agent, so its exit code says nothing. The events do.
+        if (failed(id)) update(id, { status: "error" });
+        else {
+          update(id, { status: "idle" });
+          setImmediate(() => drainQueue(id, origin));
+        }
       } else if (code === 0) {
         update(id, { status: "idle" });
         setImmediate(() => drainQueue(id, origin));
@@ -309,6 +381,31 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
       }
     }),
   );
+}
+
+/** Whether the thread's last turn ended in an error event (ACP turns end by being closed, not by exit code). */
+function failed(id: string): boolean {
+  const last = getEvents(id).findLast((e) => e.kind === "result" || e.kind === "error" || e.kind === "user");
+  return last?.kind === "error" || (last?.kind === "result" && !!last.isError);
+}
+
+/** This turn's tokens, from an agent that reports session totals (Codex after a resume). */
+function tokenShare(id: string, total: Tokens): Tokens {
+  const prev = getThread(id)?.agentTotals;
+  update(id, { agentTotals: total });
+  // A smaller total means a new session started counting from zero.
+  if (!prev || total.input < prev.input || total.output < prev.output) return total;
+  const cached = (total.cached ?? 0) - (prev.cached ?? 0);
+  return { input: total.input - prev.input, output: total.output - prev.output, ...(cached > 0 ? { cached } : {}) };
+}
+
+/** A summary of the thread so far, for an agent that starts without the conversation (a hand-off, or a session it can't reopen). */
+export function carryOver(id: string): string {
+  const t = getThread(id);
+  const events = getEvents(id);
+  // forkPrompt builds "task + last message"; strip its trailing "What to do now" heading.
+  const text = forkPrompt({ agent: "codex", sessionId: undefined, title: t?.title ?? "" }, events, "");
+  return text.replace(/\n\n## What to do now\n$/, "").replace(/^This continues another thread, "[^"]*"\. This worktree already has that thread's changes\./, "This continues earlier work in this worktree; its changes are already here.");
 }
 
 /**
@@ -398,7 +495,14 @@ export function stopTurn(id: string): boolean {
   const p = procs.get(id);
   if (!p) return false;
   update(id, { status: "stopped" });
-  p.kill("SIGTERM");
+  const cancel = turns.get(id)?.cancel;
+  if (cancel) {
+    // ACP: ask the agent to stop cleanly first, so its session is saved.
+    cancel();
+    setTimeout(() => {
+      if (procs.get(id) === p) p.kill("SIGTERM");
+    }, 1500);
+  } else p.kill("SIGTERM");
   setTimeout(() => {
     if (procs.get(id) === p) p.kill("SIGKILL");
   }, 3000);

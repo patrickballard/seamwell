@@ -16,11 +16,11 @@ export async function repoRoot(dir: string): Promise<string> {
   return (await git(dir, ["rev-parse", "--show-toplevel"])).trim();
 }
 
-/** Creates a new branch at the repo's current HEAD, checked out in its own directory. Returns the base commit. */
-export async function createWorktree(repo: string, worktreePath: string, branch: string): Promise<string> {
+/** Creates a new branch at the repo's current HEAD (or `at`), checked out in its own directory. Returns the base commit. */
+export async function createWorktree(repo: string, worktreePath: string, branch: string, at = "HEAD"): Promise<string> {
   let base: string;
   try {
-    base = (await git(repo, ["rev-parse", "HEAD"])).trim();
+    base = (await git(repo, ["rev-parse", "--verify", `${at}^{commit}`])).trim();
   } catch {
     throw new Error("This repository has no commits yet. Make a first commit, then start a thread.");
   }

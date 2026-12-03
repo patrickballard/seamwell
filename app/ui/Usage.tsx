@@ -1,5 +1,6 @@
 "use client";
 
+import { AGENTS } from "@/lib/agent-info";
 import { useEffect, useState } from "react";
 import type { Bucket, UsageReport } from "@/lib/usage";
 import { IconRefresh } from "./Icons";
@@ -14,7 +15,7 @@ export function tokens(n: number): string {
   return String(n);
 }
 
-const AGENT: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
+const AGENT: Record<string, string> = Object.fromEntries(Object.values(AGENTS).map((a) => [a.id, a.label]));
 
 /** Cost when any of it was reported, else a plain note. */
 function cost(b: Bucket) {
@@ -115,7 +116,7 @@ export default function Usage({ onOpenThread, agentLabel }: { onOpenThread: (id:
       <div className="usage">
         <p className="usage-note">
           Costs are what the agent reports for each turn. For a Claude subscription that&apos;s the API-equivalent cost: what the same tokens would
-          cost on the API, not what you&apos;re billed. Codex doesn&apos;t report cost, so its turns show tokens only.
+          cost on the API, not what you&apos;re billed. Agents that don&apos;t report cost (Codex, Gemini, Grok and others) show tokens only.
         </p>
         {err && <p className="form-error">{err}</p>}
         {!data && !err && <div className="empty muted">Loading…</div>}

@@ -1,7 +1,9 @@
 "use client";
 
+import { agentLabel, caps } from "@/lib/agent-info";
+import { useAgents } from "./useAgents";
 import { useState } from "react";
-import type { PermissionMode, ThreadEvent, ThreadView } from "@/lib/types";
+import type { AgentId, PermissionMode, ThreadEvent, ThreadView } from "@/lib/types";
 import Markdown from "./Markdown";
 import { PLAN_NEXT_OPTIONS } from "./RunOptions";
 import "./runtime.css";
@@ -18,6 +20,10 @@ export function planIsOpen(thread: ThreadView, events: ThreadEvent[], e: ThreadE
 /** The agent's plan, with Approve plan and Revise while it waits on you. */
 export default function PlanCard({ thread, event, open }: { thread: ThreadView; event: ThreadEvent; open: boolean }) {
   const [mode, setMode] = useState<PermissionMode>(thread.planNext ?? "ask");
+  const [builder, setBuilder] = useState<string>(thread.agent);
+  const others = useAgents().filter((a) => a.installed && a.id !== thread.agent);
+  const builderCaps = caps((builder as AgentId) ?? thread.agent);
+  const modes = PLAN_NEXT_OPTIONS.filter((m) => m.id !== "ask" || builderCaps.approvals);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -27,7 +33,7 @@ export default function PlanCard({ thread, event, open }: { thread: ThreadView; 
     const res = await fetch(`/api/threads/${thread.id}/plan`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode }),
+      body: JSON.stringify({ mode: modes.some((m) => m.id === mode) ? mode : "edits", agent: builder }),
     });
     setBusy(false);
     if (!res.ok) setErr((await res.json().catch(() => ({}))).error ?? "Couldn't approve the plan.");
@@ -58,19 +64,32 @@ export default function PlanCard({ thread, event, open }: { thread: ThreadView; 
           <label className="plan-mode">
             <span>Then work in</span>
             <select className="opt-select compact" value={mode} onChange={(e) => setMode(e.target.value as PermissionMode)} aria-label="Mode after approving">
-              {PLAN_NEXT_OPTIONS.map((m) => (
+              {modes.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label}
                 </option>
               ))}
             </select>
           </label>
+          {others.length > 0 && (
+            <label className="plan-mode">
+              <span>Build with</span>
+              <select className="opt-select compact" value={builder} onChange={(e) => setBuilder(e.target.value)} aria-label="Agent that builds the plan">
+                <option value={thread.agent}>{agentLabel(thread.agent)}</option>
+                {others.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <span className="spacer" />
           <button type="button" className="btn" onClick={revise}>
             Revise
           </button>
           <button type="button" className="btn primary" disabled={busy} onClick={approve}>
-            {busy ? "Starting…" : "Approve plan"}
+            {busy ? "Starting…" : builder === thread.agent ? "Approve plan" : `Approve, build with ${agentLabel(builder as AgentId)}`}
           </button>
         </div>
       )}

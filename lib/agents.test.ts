@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ADAPTERS, claudePermissionMode, claudeUserMessage, usesApprovals } from "./agents";
+import { ADAPTERS, claudePermissionMode, claudeUserMessage, permissionFor, usesApprovals } from "./agents";
 import { cleanEffort, cleanModel, modelLabel } from "./models";
 
 const claude = ADAPTERS.claude;
@@ -51,7 +51,8 @@ test("Codex args: model and effort go before resume, images after the prompt arg
   assert.deepEqual(args, [
     "exec",
     "--json",
-    "--full-auto",
+    "--sandbox",
+    "workspace-write",
     "-m",
     "gpt-6.2-sol",
     "-c",
@@ -63,15 +64,56 @@ test("Codex args: model and effort go before resume, images after the prompt arg
     "--image=/d/b.jpg",
   ]);
   assert.deepEqual(codex.args({ prompt: "x", permission: "full" }), ["exec", "--json", "--dangerously-bypass-approvals-and-sandbox", "-"]);
-  assert.equal(codex.input({ prompt: "plain text" }), "plain text");
-  assert.ok(!codex.supportsPlan && !codex.reportsCost && !codex.streamInput);
+  assert.equal(codex.input!({ prompt: "plain text" }), "plain text");
+  assert.ok(!codex.caps.approvals && !codex.caps.cost && !codex.caps.steer);
+});
+
+test("Codex args: plan runs in a read-only sandbox, never --full-auto (removed in Codex 0.17x)", () => {
+  const plan = codex.args({ prompt: "x", permission: "plan" });
+  assert.equal(after(plan, "--sandbox"), "read-only");
+  for (const p of ["edits", "ask", "plan", "full"] as const) assert.ok(!codex.args({ prompt: "x", permission: p }).includes("--full-auto"), p);
+});
+
+test("Codex parse: file changes and MCP calls finish, item errors are warnings, turn.failed is a failed result", () => {
+  const ev: { kind: string; callId?: string; isError?: boolean; text?: string; output?: string; tool?: string }[] = [];
+  const emit = (e: (typeof ev)[number]) => ev.push(e);
+  const p = (o: object) => codex.parse!(JSON.stringify(o), emit, () => {});
+  p({ type: "item.completed", item: { id: "f1", type: "file_change", status: "completed", changes: [{ path: "a.ts", kind: "update" }] } });
+  p({ type: "item.started", item: { id: "m1", type: "mcp_tool_call", server: "sentry", tool: "get_issue", arguments: { id: 1 } } });
+  p({ type: "item.completed", item: { id: "m1", type: "mcp_tool_call", status: "completed", result: { content: [{ type: "text", text: "ok" }] } } });
+  p({ type: "item.completed", item: { id: "e1", type: "error", message: "Retrying" } });
+  p({ type: "turn.failed", error: { message: "Quota exceeded" } });
+  assert.deepEqual(ev.map((e) => e.kind), ["tool_call", "tool_result", "tool_call", "tool_result", "status", "result"]);
+  assert.equal(ev[1].output, "update a.ts");
+  assert.equal(ev[2].tool, "sentry.get_issue");
+  assert.equal(ev[3].output, "ok");
+  assert.equal(ev[5].isError, true);
+  assert.equal(ev[5].text, "Quota exceeded");
+});
+
+test("permissionFor: modes an agent can't do fall back to edits", () => {
+  assert.equal(permissionFor("codex", "ask"), "edits");
+  assert.equal(permissionFor("codex", "plan"), "plan");
+  assert.equal(permissionFor("gemini", "ask"), "ask");
+  assert.equal(permissionFor("claude", "plan"), "plan");
+  assert.equal(permissionFor("opencode", "full"), "full");
+  assert.equal(permissionFor("grok", "nonsense"), "edits");
+});
+
+test("ACP agents start their own ACP server", () => {
+  assert.deepEqual(ADAPTERS.gemini.args({ prompt: "x", permission: "edits" }), ["--acp"]);
+  assert.deepEqual(ADAPTERS.antigravity.args({ prompt: "x", permission: "edits" }), ["acp"]);
+  assert.deepEqual(ADAPTERS.grok.args({ prompt: "x", permission: "edits" }), ["agent", "stdio"]);
+  assert.deepEqual(ADAPTERS.opencode.args({ prompt: "x", permission: "edits" }), ["acp"]);
+  assert.equal(ADAPTERS.antigravity.bin, "agy");
+  for (const a of ["gemini", "antigravity", "grok", "cursor", "opencode"] as const) assert.ok(ADAPTERS[a].acp, a);
 });
 
 test("Claude parse: ExitPlanMode becomes a plan, a budget stop is marked", () => {
   const events: { kind: string; text?: string; callId?: string; reason?: string; isError?: boolean }[] = [];
   const emit = (e: (typeof events)[number]) => events.push(e);
-  claude.parse(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "p1", name: "ExitPlanMode", input: { plan: "1. Do it" } }] } }), emit, () => {});
-  claude.parse(JSON.stringify({ type: "result", subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 5.1 }), emit, () => {});
+  claude.parse!(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "p1", name: "ExitPlanMode", input: { plan: "1. Do it" } }] } }), emit, () => {});
+  claude.parse!(JSON.stringify({ type: "result", subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 5.1 }), emit, () => {});
   assert.deepEqual(events[0], { kind: "plan", callId: "p1", text: "1. Do it" });
   assert.equal(events[1].kind, "result");
   assert.equal(events[1].reason, "budget");
@@ -87,7 +129,8 @@ test("Model ids: Default, list items and typed ids pass; flags and odd character
   assert.equal(cleanModel("us.anthropic.claude-sonnet-5[1m]"), "us.anthropic.claude-sonnet-5[1m]");
   for (const bad of ["--dangerously-skip-permissions", "-m", "opus; rm -rf /", "a b", "x".repeat(101), 42]) assert.equal(cleanModel(bad), null, String(bad));
   assert.equal(cleanEffort("claude", "xhigh"), "xhigh");
-  assert.equal(cleanEffort("codex", "xhigh"), null, "Codex's list stops at high");
+  assert.equal(cleanEffort("codex", "xhigh"), "xhigh", "Codex 0.17x takes xhigh");
+  assert.equal(cleanEffort("codex", "max"), null, "not every level");
   assert.equal(cleanEffort("codex", ""), "");
   assert.equal(modelLabel("claude", "opus"), "Opus");
   assert.equal(modelLabel("claude", "claude-opus-5-5"), "claude-opus-5-5");

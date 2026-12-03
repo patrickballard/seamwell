@@ -1,5 +1,6 @@
 "use client";
 
+import { caps } from "@/lib/agent-info";
 import { useEffect, useRef, useState } from "react";
 import { capLabel, parseCap } from "@/lib/spend";
 import type { QueuedMessage, ThreadView } from "@/lib/types";
@@ -49,7 +50,7 @@ export default function Composer({ thread, onSent, error }: { thread: ThreadView
     };
   }, []);
 
-  const claude = thread.agent === "claude";
+  const costs = caps(thread.agent).cost;
   const capped = !!thread.capped;
   const queueing = thread.running || capped;
   const queue = thread.queue ?? [];
@@ -112,10 +113,10 @@ export default function Composer({ thread, onSent, error }: { thread: ThreadView
           }}
         />
         <div className="composer-tools">
-          <AttachButton a={a} compact />
+          {caps(thread.agent).images && <AttachButton a={a} compact />}
           <ModelSelect compact agent={thread.agent} id="next-model" value={thread.model ?? ""} onChange={(model) => setting({ model })} />
           <EffortSelect compact agent={thread.agent} id="next-effort" value={thread.effort ?? ""} onChange={(effort) => setting({ effort })} />
-          {claude && <CapChip thread={thread} onSave={(spendCap) => setting({ spendCap })} />}
+          {costs && <CapChip thread={thread} onSave={(spendCap) => setting({ spendCap })} />}
           <span className="spacer" />
           {queueing ? (
             <button className="btn sm primary queue-btn" type="submit" disabled={!draft.trim() || sending || a.uploading}>
@@ -249,8 +250,8 @@ function QueueChip({ thread, q, onError }: { thread: ThreadView; q: QueuedMessag
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(q.text);
   const base = `/api/threads/${thread.id}/queue`;
-  // Mid-turn sending is Claude Code only (stream-json input). Idle, any agent can send it as the next turn.
-  const canSendNow = !thread.capped && (thread.running ? thread.agent === "claude" && thread.status === "running" : true);
+  // Mid-turn sending needs an agent that takes messages while it works. Idle, any agent can send it as the next turn.
+  const canSendNow = !thread.capped && (thread.running ? caps(thread.agent).steer && thread.status === "running" : true);
 
   if (editing) {
     return (

@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AGENTS, agentLabel, caps } from "@/lib/agent-info";
 import type { AgentId, AgentInfo, PermissionMode, ThreadView } from "@/lib/types";
 import { AttachButton, AttachmentTray, dropTarget, useAttachments } from "./Attachments";
 import { PlanNextChoice, RunOptions, useRunOptions } from "./RunOptions";
+import { PluginChoices, usePlugins } from "./Plugins";
 import Sheet from "./Sheet";
 
 const REPO_KEY = "seamwell.lastRepo";
@@ -88,6 +90,7 @@ export default function NewThread({
   const [over, setOver] = useState(false);
   const run = useRunOptions(agent);
   const images = useAttachments();
+  const [plugins, setPlugins] = usePlugins();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -101,7 +104,7 @@ export default function NewThread({
       const res = await fetch("/api/threads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repoPath, agent, permission, planNext, prompt, setup: prepare, attachments: images.ready, ...run.body }),
+        body: JSON.stringify({ repoPath, agent, permission, planNext, prompt, setup: prepare, attachments: images.ready, plugins, ...run.body }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Couldn't start the thread.");
@@ -147,7 +150,7 @@ export default function NewThread({
         />
         <AttachmentTray a={images} />
         <div className="attach-row">
-          <AttachButton a={images} />
+          {caps(agent).images && <AttachButton a={images} />}
           <span className="hint">Or paste or drop screenshots. Up to 10 images, 5 MB each.</span>
         </div>
       </div>
@@ -162,7 +165,7 @@ export default function NewThread({
       <fieldset className="field">
         <legend className="field-label">Permissions</legend>
         <PermissionChoices value={permission} agent={agent} onChange={setPermission} />
-        {permission === "plan" && <PlanNextChoice name="plan-next" value={planNext} onChange={setPlanNext} />}
+        {permission === "plan" && <PlanNextChoice name="plan-next" agent={agent} value={planNext} onChange={setPlanNext} />}
       </fieldset>
 
       <RunOptions
@@ -176,6 +179,7 @@ export default function NewThread({
         onCap={run.setCap}
       />
 
+      <PluginChoices agent={agent} value={plugins} onChange={setPlugins} />
       <PrepareOption id="prepare" value={prepare} onChange={setPrepare} />
     </Sheet>
   );
@@ -192,18 +196,36 @@ export function AgentChoices({
   onChange: (a: AgentId) => void;
   name: string;
 }) {
+  const installed = agents.filter((a) => a.installed);
+  const missing = agents.filter((a) => !a.installed);
   return (
     <fieldset className="field">
       <legend className="field-label">Agent</legend>
       <div className="options">
-        {agents.map((a) => (
+        {installed.map((a) => (
           <label key={a.id} className="option">
-            <input type="radio" name={name} id={`${name}-${a.id}`} checked={value === a.id} disabled={!a.installed} onChange={() => onChange(a.id)} />
+            <input type="radio" name={name} id={`${name}-${a.id}`} checked={value === a.id} onChange={() => onChange(a.id)} />
             <b>{a.label}</b>
-            <small>{a.installed ? a.version?.replace(/\s*\(.*\)$/, "") : "Not installed"}</small>
+            <small>{a.version?.replace(/\s*\(.*\)$/, "")}</small>
           </label>
         ))}
       </div>
+      {missing.length > 0 && (
+        <details className="more-agents">
+          <summary>
+            {missing.length} more {missing.length === 1 ? "agent" : "agents"} you can install
+          </summary>
+          <ul>
+            {missing.map((a) => (
+              <li key={a.id}>
+                <b>{a.label}</b> <small>{AGENTS[a.id].vendor}</small>
+                <code>{AGENTS[a.id].install}</code>
+              </li>
+            ))}
+          </ul>
+          <small>Install one and sign in to it in a terminal, then reopen this sheet. Seamwell uses your own subscription or key for each.</small>
+        </details>
+      )}
     </fieldset>
   );
 }
@@ -215,9 +237,6 @@ const PERMISSIONS: { id: PermissionMode; label: string; help: string }[] = [
   { id: "plan", label: "Plan first", help: "Writes a plan. Nothing changes until you approve it." },
 ];
 
-/** Modes that need Claude Code: "Ask me" uses its permission hook, "Plan first" its plan mode. */
-const CLAUDE_ONLY = new Set<PermissionMode>(["ask", "plan"]);
-
 /** Shared by the New thread and Fix sheets. */
 export function PermissionChoices({
   value,
@@ -228,20 +247,20 @@ export function PermissionChoices({
   agent: AgentId;
   onChange: (p: PermissionMode) => void;
 }) {
+  const c = caps(agent);
+  const can = (p: PermissionMode) => (p === "ask" ? c.approvals : p === "plan" ? c.plan : true);
   useEffect(() => {
-    if (agent !== "claude" && CLAUDE_ONLY.has(value)) onChange("edits");
-  }, [agent, value, onChange]);
+    if (!can(value)) onChange("edits");
+  });
   return (
     <div className="options">
       {PERMISSIONS.map((p) => {
-        // Codex's exec mode has no approval hook and no plan mode, so these are hidden for it.
-        if (agent !== "claude" && p.id === "plan") return null;
-        const disabled = CLAUDE_ONLY.has(p.id) && agent !== "claude";
+        const disabled = !can(p.id);
         return (
           <label key={p.id} className="option">
             <input type="radio" name="perm" id={`perm-${p.id}`} checked={value === p.id} disabled={disabled} onChange={() => onChange(p.id)} />
             <b>{p.label}</b>
-            <small>{disabled ? "Claude Code only" : p.help}</small>
+            <small>{disabled ? `${agentLabel(agent)} can't ask for approval when run by Seamwell` : p.help}</small>
           </label>
         );
       })}

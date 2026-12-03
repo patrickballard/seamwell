@@ -1,5 +1,6 @@
 "use client";
 
+import { caps } from "@/lib/agent-info";
 import { useState } from "react";
 import type { ThreadView } from "@/lib/types";
 import { PrepareOption, usePrepare } from "./NewThread";
@@ -15,7 +16,7 @@ export default function ForkSheet({ thread, agentLabel, onClose }: { thread: Thr
   const [setup, setSetup] = usePrepare();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const carries = thread.agent === "claude" && !!thread.sessionId;
+  const carries = caps(thread.agent).forkSession && !!thread.sessionId;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

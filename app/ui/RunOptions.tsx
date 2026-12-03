@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { EFFORTS, MODELS } from "@/lib/models";
 import { MAX_CAP_USD, parseCap } from "@/lib/spend";
+import { AGENTS, caps } from "@/lib/agent-info";
 import type { AgentId, PermissionMode } from "@/lib/types";
 import "./runtime.css";
 
@@ -69,7 +70,7 @@ export function ModelSelect({
           type="text"
           className={`mono picker-other ${compact ? "compact" : ""}`}
           aria-label="Model id"
-          placeholder={agent === "claude" ? "claude-opus-5-5" : "gpt-6.2-sol"}
+          placeholder={AGENTS[agent].modelHint}
           value={typed}
           autoFocus={!value}
           onChange={(e) => setTyped(e.target.value)}
@@ -136,7 +137,7 @@ export function RunOptions({
   idPrefix: string;
 }) {
   const capErr = cap ? capError(cap) : "";
-  const costs = agent === "claude";
+  const costs = caps(agent).cost;
   return (
     <div className="run-options">
       <div className="field">
@@ -161,7 +162,7 @@ export function RunOptions({
             onChange={(e) => onCap(e.target.value)}
           />
         </span>
-        {capErr ? <span className="form-error" style={{ fontSize: 11.5 }}>{capErr}</span> : !costs && <span className="hint">Codex doesn&apos;t report cost, so it can&apos;t be capped.</span>}
+        {capErr ? <span className="form-error" style={{ fontSize: 11.5 }}>{capErr}</span> : !costs && <span className="hint">{AGENTS[agent].label} doesn&apos;t report cost, so it can&apos;t be capped.</span>}
       </div>
     </div>
   );
@@ -178,7 +179,7 @@ export function useRunOptions(agent: AgentId) {
   }, [agent]);
   const capValid = !cap || parseCap(cap) !== undefined;
   /** For the create request. */
-  const body = { model, effort, spendCap: agent === "claude" && cap ? parseCap(cap) : null };
+  const body = { model, effort, spendCap: caps(agent).cost && cap ? parseCap(cap) : null };
   return { model, effort, cap, setModel, setEffort, setCap, capValid, body };
 }
 
@@ -189,12 +190,16 @@ const NEXT: { id: PermissionMode; label: string }[] = [
 ];
 
 /** Plan first: which mode the thread switches to when you approve the plan. */
-export function PlanNextChoice({ value, onChange, name }: { value: PermissionMode; onChange: (p: PermissionMode) => void; name: string }) {
+export function PlanNextChoice({ value, onChange, name, agent }: { value: PermissionMode; onChange: (p: PermissionMode) => void; name: string; agent: AgentId }) {
+  const can = (m: PermissionMode) => m !== "ask" || caps(agent).approvals;
+  useEffect(() => {
+    if (!can(value)) onChange("edits");
+  });
   return (
     <div className="plan-next">
       <span className="hint">After you approve the plan:</span>
       <div className="seg" role="radiogroup" aria-label="Mode after the plan is approved">
-        {NEXT.map((m) => (
+        {NEXT.filter((m) => can(m.id)).map((m) => (
           <button key={m.id} type="button" role="radio" name={name} aria-checked={value === m.id} aria-selected={value === m.id} onClick={() => onChange(m.id)}>
             {m.label}
           </button>

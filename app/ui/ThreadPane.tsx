@@ -1,5 +1,6 @@
 "use client";
 
+import { AGENTS } from "@/lib/agent-info";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { effortLabel, modelLabel } from "@/lib/models";
 import { capLabel } from "@/lib/spend";
@@ -9,8 +10,9 @@ import Composer from "./Composer";
 import { useCommand } from "./commands";
 import DiffView from "./DiffView";
 import ForkSheet from "./ForkSheet";
+import TeamSheet, { TeamLine } from "./TeamSheet";
 import PlanCard, { planIsOpen } from "./PlanCard";
-import { IconArchive, IconArrowUp, IconBranch, IconCheck, IconChevron, IconPullRequest, IconStop, IconWrench, ToneGlyph } from "./Icons";
+import { IconArchive, IconArrowUp, IconBranch, IconCheck, IconUsers, IconChevron, IconPullRequest, IconStop, IconWrench, ToneGlyph } from "./Icons";
 import Markdown from "./Markdown";
 import MergeSheet from "./MergeSheet";
 import PrSheet from "./PrSheet";
@@ -18,7 +20,7 @@ import WatchSheet from "./WatchSheet";
 import { Logo, SERVICE_NAME } from "./ServiceChip";
 import VerifyBanner from "./VerifyBanner";
 
-const AGENT_LABEL: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
+const AGENT_LABEL: Record<string, string> = Object.fromEntries(Object.values(AGENTS).map((a) => [a.id, a.label]));
 const STATUS_LABEL: Record<string, string> = {
   preparing: "Setting up",
   running: "Working",
@@ -121,7 +123,7 @@ export default function ThreadPane({
   const [prVersion, setPrVersion] = useState(0);
   const [fixing, setFixing] = useState(false);
   const [addressing, setAddressing] = useState(false);
-  const [sheet, setSheet] = useState<"" | "fork" | "merge" | "watch">("");
+  const [sheet, setSheet] = useState<"" | "fork" | "merge" | "watch" | "team">("");
   /** The user message whose "Restore files" is waiting for confirmation, or "undo". */
   const [confirmRestore, setConfirmRestore] = useState<number | "undo" | null>(null);
   const [restoring, setRestoring] = useState(false);
@@ -292,6 +294,7 @@ export default function ThreadPane({
 
   return (
     <>
+      {sheet === "team" && <TeamSheet thread={thread} onClose={() => setSheet("")} />}
       {sheet === "fork" && <ForkSheet thread={thread} agentLabel={agentLabel(thread.agent)} onClose={() => setSheet("")} />}
       {sheet === "merge" && thread.pr && (
         <MergeSheet
@@ -353,6 +356,11 @@ export default function ThreadPane({
                 )
               )}
               {!thread.archived && (
+                <button className="btn" disabled={thread.running} onClick={() => setSheet("team")} title="Hand off, get a second opinion, or race another agent">
+                  <IconUsers size={13} /> Team
+                </button>
+              )}
+              {!thread.archived && (
                 <button className="btn" disabled={thread.running} onClick={() => setSheet("fork")} title="Start a new thread from this one's files">
                   <IconBranch size={13} /> Fork
                 </button>
@@ -387,7 +395,7 @@ export default function ThreadPane({
               </span>
               <span>
                 {agentLabel(thread.agent)} · {modelLabel(thread.agent, thread.model)}
-                {thread.effort ? ` · ${effortLabel(thread.agent, thread.effort)} effort` : ""} · {PERMISSION_LABEL[thread.permission]}
+                {thread.effort ? ` · ${effortLabel(thread.agent, thread.effort)} effort` : ""} · {thread.team?.role === "review" ? "Review, read-only" : PERMISSION_LABEL[thread.permission]}
               </span>
               {(thread.costUsd > 0 || !!thread.spendCap) && (
                 <span className="num" title={thread.spendCap ? "Spent so far, and where the agent stops" : undefined}>
@@ -439,6 +447,7 @@ export default function ThreadPane({
         {tab === "activity" ? (
           <div className="feed">
             <VerifyBanner thread={thread} />
+            {thread.team && <TeamLine thread={thread} />}
             {thread.forkedFrom && (
               <div className="source-line">
                 <IconBranch size={14} />

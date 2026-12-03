@@ -10,6 +10,7 @@ import type { Thread } from "./types";
 
 // Must be set before the adapters load: they read the agent binary once.
 process.env.SEAMWELL_CLAUDE_BIN = path.resolve("scripts/fake-claude.js");
+process.env.SEAMWELL_GEMINI_BIN = path.resolve("scripts/fake-acp.js");
 delete process.env.SEAMWELL_DEMO;
 
 const load = async () => ({ ...(await import("./runtime")), ...(await import("./store")), ...(await import("./git")) });
@@ -137,4 +138,47 @@ test("Plan first: the agent's ExitPlanMode becomes a plan card and nothing is wr
   assert.ok(!ev.some((e) => e.kind === "tool_result" && e.callId === plan?.callId), "the declined ExitPlanMode result is hidden");
   assert.ok(!fs.existsSync(path.join(t.worktreePath, "fake.txt")), "plan mode writes nothing");
   assert.equal(rt.getThread(t.id)!.status, "idle");
+});
+
+test("ACP: a turn runs, asks for approval, reports cost, and a follow-up resumes the session", async () => {
+  const rt = await load();
+  const { pending } = await import("./pending");
+  const { respond } = await import("./approvals");
+  const t = await makeThread("rtacp001", { agent: "gemini", permission: "ask", plugins: ["skill-verify"] });
+  rt.runTurn(t, "run the tests", ORIGIN);
+  await until(() => [...pending.values()].some((p) => p.threadId === t.id), "the approval request");
+  const ask = [...pending.values()].find((p) => p.threadId === t.id)!;
+  assert.equal(ask.key, "Bash(exact):npm test", "approval keys match Claude Code's");
+  respond(t.id, ask.id, "allow");
+  await until(() => !rt.isRunning(t.id), "the first turn");
+  const one = rt.getThread(t.id)!;
+  assert.equal(one.status, "idle");
+  assert.match(one.sessionId ?? "", /^fake-/);
+  assert.equal(one.costUsd, 0.01);
+  const ev = rt.getEvents(t.id);
+  assert.ok(ev.some((e) => e.kind === "tool_result" && e.output === "1 passing" && !e.isError));
+  const texts = ev.filter((e) => e.kind === "text").map((e) => e.text);
+  assert.match(texts[0] ?? "", /^Working on: run the tests/, "text before the tool call is its own message");
+  assert.equal(texts[1], "Tests ran.");
+  assert.match(texts[0] ?? "", /\(skills noted\)/, "a fresh session is pointed at its skills");
+
+  rt.runTurn(rt.getThread(t.id)!, "and again", ORIGIN);
+  await until(() => !rt.isRunning(t.id), "the second turn");
+  const two = rt.getThread(t.id)!;
+  assert.equal(two.sessionId, one.sessionId, "the session was resumed");
+  assert.equal(two.status, "idle");
+  assert.equal(two.costUsd, 0.02, "cumulative cost: this turn added a cent");
+  const last = rt.getEvents(t.id).filter((e) => e.kind === "text").at(-1)!;
+  assert.ok(!last.text?.includes("(skills noted)"), "a resumed session isn't told again");
+});
+
+test("ACP: a failed prompt leaves the thread in error, and queued messages wait", async () => {
+  const rt = await load();
+  const t = await makeThread("rtacp002", { agent: "gemini", permission: "edits" });
+  rt.runTurn(t, "fail please", ORIGIN);
+  rt.update(t.id, { queue: [{ id: "q1", text: "next", createdAt: Date.now() }] });
+  await until(() => !rt.isRunning(t.id), "the turn");
+  assert.equal(rt.getThread(t.id)!.status, "error");
+  assert.equal(rt.getThread(t.id)!.queue?.length, 1, "the queue holds after a failure");
+  assert.ok(rt.getEvents(t.id).some((e) => e.kind === "error" && /Model overloaded/.test(e.text ?? "")));
 });
