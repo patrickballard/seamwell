@@ -14,12 +14,16 @@ import { randomUUID } from "node:crypto";
  * connection is saved from it directly, so the browser never holds them.
  */
 
-/** Seamwell's GitHub App. The client ID and name are public. Set by env until the app is registered. */
+/** Seamwell's GitHub App (github.com/apps/seamwell). Its client ID and name are public. */
+const SEAMWELL_APP = { clientId: "Iv23lie6G2S7OF6llGJ1", slug: "seamwell" };
+
 export function githubApp() {
+  // Overridable for tests (a fake GitHub), GitHub Enterprise Server and forks with their own app.
+  // Seamwell's app only exists on github.com, so another host needs its own client ID and name.
+  const custom = !!process.env.SEAMWELL_GITHUB_URL;
   return {
-    clientId: process.env.SEAMWELL_GITHUB_CLIENT_ID ?? "",
-    slug: process.env.SEAMWELL_GITHUB_APP_SLUG ?? "",
-    // Overridable for tests (a fake GitHub) and GitHub Enterprise Server.
+    clientId: process.env.SEAMWELL_GITHUB_CLIENT_ID ?? (custom ? "" : SEAMWELL_APP.clientId),
+    slug: process.env.SEAMWELL_GITHUB_APP_SLUG ?? (custom ? "" : SEAMWELL_APP.slug),
     web: (process.env.SEAMWELL_GITHUB_URL ?? "https://github.com").replace(/\/$/, ""),
     api: (process.env.SEAMWELL_GITHUB_API ?? "https://api.github.com").replace(/\/$/, ""),
   };

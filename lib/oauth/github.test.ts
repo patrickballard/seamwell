@@ -135,3 +135,19 @@ test("refresh: a token close to expiring is renewed once, saved, and a pasted to
   assert.equal(typed.refreshToken, undefined, "a pasted token replaces the sign-in");
   assert.equal(typed.account, undefined);
 });
+
+test("Seamwell's own app is used on github.com, and another host needs its own", async () => {
+  const gh = await import("./github");
+  const keys = ["SEAMWELL_GITHUB_CLIENT_ID", "SEAMWELL_GITHUB_APP_SLUG", "SEAMWELL_GITHUB_URL"] as const;
+  const saved = keys.map((k) => process.env[k]);
+  try {
+    for (const k of keys) delete process.env[k];
+    assert.deepEqual([gh.githubApp().clientId, gh.githubApp().slug, gh.githubApp().web], ["Iv23lie6G2S7OF6llGJ1", "seamwell", "https://github.com"]);
+    assert.equal(gh.githubSignInAvailable(), true);
+    process.env.SEAMWELL_GITHUB_URL = "https://github.example.com/";
+    assert.deepEqual([gh.githubApp().clientId, gh.githubApp().slug, gh.githubApp().web], ["", "", "https://github.example.com"]);
+    assert.equal(gh.githubSignInAvailable(), false);
+  } finally {
+    keys.forEach((k, i) => (saved[i] === undefined ? delete process.env[k] : (process.env[k] = saved[i])));
+  }
+});
