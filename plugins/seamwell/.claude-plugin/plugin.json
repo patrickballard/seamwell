@@ -1,0 +1,10 @@
+{
+  "name": "seamwell",
+  "version": "0.1.0",
+  "description": "Production debugging skills for Claude Code (incident fix, systematic debugging, verify before done, security review), plus a skill that opens Seamwell: one ranked inbox for GitHub, Vercel, Sentry and Stripe problems, handed to Claude Code with the evidence.",
+  "author": { "name": "Paddy", "url": "https://github.com/patrickballard" },
+  "homepage": "https://github.com/patrickballard/seamwell",
+  "repository": "https://github.com/patrickballard/seamwell",
+  "license": "MIT",
+  "keywords": ["incident-response", "debugging", "production", "sentry", "vercel", "stripe", "observability", "skills"]
+}

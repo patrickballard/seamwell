@@ -1,0 +1,95 @@
+name: Release desktop apps
+
+# Push a tag like v0.2.0 (matching package.json's version) to build the Mac and Windows apps and
+# attach them to a GitHub Release. The website links to releases/latest/download/<name>, so the
+# file names are fixed in desktop/electron-builder.config.cjs. The release stays a draft until
+# every file is uploaded, so the download links never point at a half-finished release.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build (for example v0.2.0)
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Check the tag matches package.json
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "v$v" = "$TAG" ] || { echo "Tag $TAG doesn't match package.json version $v"; exit 1; }
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --generate-notes --title "Seamwell ${TAG#v}"
+
+  build:
+    needs: draft
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            dist: dist:mac
+            files: desktop/out/Seamwell-mac-arm64.dmg desktop/out/Seamwell-mac-x64.dmg
+          - os: windows-latest
+            dist: dist:win
+            files: desktop/out/Seamwell-windows-x64.exe
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Build the server (same as the npm package)
+        run: |
+          npm ci
+          npm run package
+
+      - name: Build the app
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run ${{ matrix.dist }}
+
+      - name: Attach to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" ${{ matrix.files }} --clobber
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

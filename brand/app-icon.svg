@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Desktop app icon: the same mark on Apple's 1024 icon grid (824 square, 100 margin). -->
+  <defs>
+    <linearGradient id="g" x1="0.33" y1="0" x2="0.67" y2="1">
+      <stop offset="0" stop-color="#1a84f0"/>
+      <stop offset="1" stop-color="#004f9f"/>
+    </linearGradient>
+    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.32"/>
+      <stop offset="0.1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="d" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <g filter="url(#d)">
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g)"/>
+  </g>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#s)"/>
+  <circle cx="397" cy="512" r="74" fill="#fff"/>
+  <circle cx="627" cy="512" r="74" fill="#fff"/>
+</svg>

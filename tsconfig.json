@@ -42,6 +42,7 @@
     ".next-smoke/dev/types/**/*.ts"
   ],
   "exclude": [
+    "desktop",
     ".claude/worktrees",
     ".next-fake",
     ".next-pkg",
