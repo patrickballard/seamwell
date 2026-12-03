@@ -89,7 +89,7 @@ Add a tool by writing a connector in `lib/board/connectors/` with its fields, `f
 
 | Variable | Default | |
 | --- | --- | --- |
-| `SEAMWELL_DATA` | `~/.seamwell` | Thread index, event logs, worktrees |
+| `SEAMWELL_DATA` | `~/.seamwell` | Thread index, event logs, worktrees. One server per folder: a second one stops with a message (`server.lock`, lib/data-lock.ts). Test files run with plain `node --test` get a throwaway folder |
 | `SEAMWELL_CLAUDE_BIN` | `claude` | Path to the Claude Code CLI |
 | `SEAMWELL_CODEX_BIN` | `codex` | Path to the Codex CLI |
 | `SEAMWELL_GH_BIN` | `gh` | Path to the GitHub CLI, used for pull requests and CI |

@@ -24,6 +24,8 @@ let token = "";
 let quitting = false;
 let logStream = null;
 let logTail = "";
+/** Set when the server stopped because another Seamwell has the data folder (lib/data-lock.ts). */
+let alreadyRunning = null;
 /** Servers being stopped on purpose (restart, quit), so their exit isn't reported as a crash. */
 const stopping = new WeakSet();
 
@@ -112,6 +114,7 @@ async function startServer() {
   fs.mkdirSync(app.getPath("logs"), { recursive: true });
   logStream = fs.createWriteStream(path.join(app.getPath("logs"), "server.log"), { flags: "w" });
   logTail = "";
+  alreadyRunning = null;
 
   server = spawn(process.execPath, [path.join(serverDir, "server.js")], {
     cwd: serverDir,
@@ -136,13 +139,15 @@ async function startServer() {
   const child = server;
   child.on("exit", (code, signal) => {
     if (server === child) server = null;
-    if (quitting || stopping.has(child)) return;
+    // Exit code 3: another Seamwell (npx seamwell, or a second copy of the app) uses the same data folder.
+    if (code === 3) alreadyRunning = logTail.match(/^seamwell: (.*)$/m)?.[1] ?? "Another Seamwell is using the same data folder.";
+    if (quitting || stopping.has(child) || alreadyRunning) return;
     showProblem("Seamwell stopped", `Its server exited (${signal ?? `code ${code}`}). The log is below; Restart usually fixes it.`, logTail);
   });
 
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
-    if (!server) throw new Error("Seamwell's server stopped while starting.");
+    if (!server) throw new Error(alreadyRunning ?? "Seamwell's server stopped while starting.");
     try {
       const r = await fetch(`${base}/api/agents`, { headers: { "X-Seamwell-Token": token }, signal: AbortSignal.timeout(2000) });
       if (r.ok) return { ok: true };
@@ -233,6 +238,7 @@ const MAC_CHROME = `
 function showProblem(title, message, detail = "", action = "restart") {
   if (!win) createWindow();
   win.loadURL(page("status.html", { state: "problem", title, message, detail, action }));
+  snapshotForTests();
 }
 
 async function launch() {
@@ -252,15 +258,18 @@ async function launch() {
     snapshotForTests();
   } catch (err) {
     await stopServer();
+    if (alreadyRunning) return showProblem("Seamwell is already running", alreadyRunning);
     showProblem("Seamwell couldn't start", err instanceof Error ? err.message : String(err), logTail);
   }
 }
 
-// For automated checks (CI and local testing): SEAMWELL_DESKTOP_SNAPSHOT=<file.png> saves the window a few
+// For automated checks (CI and local testing): SEAMWELL_DESKTOP_SNAPSHOT=<file.png> saves the window (Seamwell, or a problem page) a few
 // seconds after Seamwell loads, then quits.
+let snapshotting = false;
 function snapshotForTests() {
   const file = process.env.SEAMWELL_DESKTOP_SNAPSHOT;
-  if (!file) return;
+  if (!file || snapshotting) return;
+  snapshotting = true;
   setTimeout(async () => {
     try {
       const img = await win.webContents.capturePage();

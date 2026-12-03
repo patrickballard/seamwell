@@ -223,7 +223,8 @@ const g = globalThis as unknown as { __swSecretStore?: SecretStore | null };
 /** The system store to use, or null for the owner-only file. Probed once per server. */
 export function secretStore(): SecretStore | null {
   if (g.__swSecretStore !== undefined) return g.__swSecretStore;
-  const mode = process.env.SEAMWELL_SECRETS ?? "auto";
+  // A test file run straight with `node --test` (not `npm test`) never touches your real keychain.
+  const mode = process.env.SEAMWELL_SECRETS ?? (process.env.NODE_TEST_CONTEXT ? "file" : "auto");
   let store: SecretStore | null = null;
   if (mode !== "file") {
     const candidate =

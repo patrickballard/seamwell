@@ -177,6 +177,10 @@ child.on("exit", (code, signal) => {
     console.log("  Stopped.");
     process.exit(0);
   }
+  if (!ready && code === 3) {
+    // Another Seamwell (the desktop app, or another terminal) has the same data folder (lib/data-lock.ts).
+    fail(log.match(/^seamwell: (.*)$/m)?.[1] ?? "Another Seamwell is using the same data folder.");
+  }
   if (!ready) {
     console.error(`\n  Seamwell stopped while starting (${signal ?? `exit ${code}`}). Its output:\n\n${log}`);
     process.exit(1);

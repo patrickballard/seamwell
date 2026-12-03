@@ -5,8 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import type { NewEvent, Thread, ThreadEvent } from "./types";
 
-/** Everything Seamwell writes lives here: thread index, event logs and agent worktrees. */
-export const DATA_DIR = process.env.SEAMWELL_DATA ?? path.join(os.homedir(), ".seamwell");
+/**
+ * Everything Seamwell writes lives here: thread index, event logs and agent worktrees. A test file
+ * run straight with `node --test` (not `npm test`, which sets SEAMWELL_DATA) gets a throwaway
+ * folder, never your real ~/.seamwell.
+ */
+export const DATA_DIR =
+  process.env.SEAMWELL_DATA ??
+  (process.env.NODE_TEST_CONTEXT ? fs.mkdtempSync(path.join(os.tmpdir(), "sw-test-")) : path.join(os.homedir(), ".seamwell"));
 export const WORKTREES_DIR = path.join(DATA_DIR, "worktrees");
 const THREADS_FILE = path.join(DATA_DIR, "threads.json");
 export const EVENTS_DIR = path.join(DATA_DIR, "events");
