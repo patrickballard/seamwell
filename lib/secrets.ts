@@ -62,8 +62,9 @@ const secretService: SecretStore = {
  * Windows Credential Manager, through PowerShell calling CredRead/CredWrite/CredDelete (advapi32).
  * No native module: PowerShell compiles the small wrapper below each time it runs. The secret goes
  * in on stdin (base64) and comes back on stdout (base64), never on a command line; the key travels
- * in the environment. Each call starts PowerShell (about a second), so values are cached here.
- * Generic credentials hold up to 2,560 bytes.
+ * in the environment. Each call starts PowerShell and compiles the wrapper (a few seconds), so the
+ * first call, which checks the store works, also reads every Seamwell credential into memory; after
+ * that only saving and removing a token start PowerShell. Generic credentials hold up to 2,560 bytes.
  */
 const CRED_SCRIPT = `
 $ErrorActionPreference = 'Stop'
@@ -85,17 +86,33 @@ public static class SeamwellCred {
   static extern bool CredWrite(ref CREDENTIAL cred, int flags);
   [DllImport("advapi32.dll", EntryPoint = "CredDeleteW", CharSet = CharSet.Unicode, SetLastError = true)]
   static extern bool CredDelete(string target, int type, int flags);
+  [DllImport("advapi32.dll", EntryPoint = "CredEnumerateW", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool CredEnumerate(string filter, int flags, out int count, out IntPtr creds);
   [DllImport("advapi32.dll")]
   static extern void CredFree(IntPtr cred);
+  static byte[] Blob(IntPtr p) {
+    CREDENTIAL c = (CREDENTIAL)Marshal.PtrToStructure(p, typeof(CREDENTIAL));
+    byte[] b = new byte[c.CredentialBlobSize];
+    if (b.Length > 0) Marshal.Copy(c.CredentialBlob, b, 0, b.Length);
+    return b;
+  }
+  public static string[] List(string filter) {
+    int n; IntPtr p;
+    if (!CredEnumerate(filter, 0, out n, out p)) return new string[0];
+    try {
+      string[] r = new string[n];
+      for (int i = 0; i < n; i++) {
+        IntPtr cp = Marshal.ReadIntPtr(p, i * IntPtr.Size);
+        CREDENTIAL c = (CREDENTIAL)Marshal.PtrToStructure(cp, typeof(CREDENTIAL));
+        r[i] = c.TargetName + "\t" + Convert.ToBase64String(Blob(cp));
+      }
+      return r;
+    } finally { CredFree(p); }
+  }
   public static string Read(string target) {
     IntPtr p;
     if (!CredRead(target, 1, 0, out p)) return null;
-    try {
-      CREDENTIAL c = (CREDENTIAL)Marshal.PtrToStructure(p, typeof(CREDENTIAL));
-      byte[] b = new byte[c.CredentialBlobSize];
-      if (b.Length > 0) Marshal.Copy(c.CredentialBlob, b, 0, b.Length);
-      return Encoding.UTF8.GetString(b);
-    } finally { CredFree(p); }
+    try { return Encoding.UTF8.GetString(Blob(p)); } finally { CredFree(p); }
   }
   public static bool Write(string target, string user, string value) {
     byte[] b = Encoding.UTF8.GetBytes(value);
@@ -125,16 +142,17 @@ switch ($env:SEAMWELL_CRED_OP) {
     if (-not [SeamwellCred]::Write($t, $u, $v)) { [Console]::Error.Write('CredWrite failed'); exit 1 }
   }
   'delete' { [void][SeamwellCred]::Delete($t) }
-  'probe' {
+  'load' {
     if (-not [SeamwellCred]::Write($t, $u, 'ok')) { exit 1 }
     $v = [SeamwellCred]::Read($t)
     [void][SeamwellCred]::Delete($t)
     if ($v -ne 'ok') { exit 1 }
+    foreach ($line in [SeamwellCred]::List($env:SEAMWELL_CRED_PREFIX + '*')) { [Console]::Out.WriteLine($line) }
   }
 }
 `;
 
-function credCall(op: "get" | "set" | "delete" | "probe", key: string, input?: string) {
+function credCall(op: "get" | "set" | "delete" | "load", key: string, input?: string) {
   return spawnSync(
     "powershell.exe",
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(CRED_SCRIPT, "utf16le").toString("base64")],
@@ -143,17 +161,19 @@ function credCall(op: "get" | "set" | "delete" | "probe", key: string, input?: s
       encoding: "utf8",
       windowsHide: true,
       timeout: 30_000,
-      env: { ...process.env, SEAMWELL_CRED_OP: op, SEAMWELL_CRED_TARGET: `${SERVICE}:${key}`, SEAMWELL_CRED_USER: key },
+      env: { ...process.env, SEAMWELL_CRED_OP: op, SEAMWELL_CRED_TARGET: `${SERVICE}:${key}`, SEAMWELL_CRED_USER: key, SEAMWELL_CRED_PREFIX: `${SERVICE}:` },
     },
   );
 }
 
 const credCache = new Map<string, string | undefined>();
+/** Every Seamwell credential has been read into credCache, so a key missing from it has none. */
+let credsLoaded = false;
 
 const windowsCredentials: SecretStore & { probe(): boolean } = {
   label: "Windows Credential Manager",
   get(key) {
-    if (credCache.has(key)) return credCache.get(key);
+    if (credCache.has(key) || credsLoaded) return credCache.get(key);
     const r = credCall("get", key);
     const v = r.status === 0 ? Buffer.from(r.stdout.trim(), "base64").toString("utf8") : undefined;
     credCache.set(key, v);
@@ -169,9 +189,18 @@ const windowsCredentials: SecretStore & { probe(): boolean } = {
     credCall("delete", key);
     credCache.delete(key);
   },
-  /** One PowerShell start for the whole round trip. */
+  /** One PowerShell start: a write/read/delete round trip, then every Seamwell credential into the cache. */
   probe() {
-    return credCall("probe", `probe-${process.pid}-${Date.now()}`).status === 0;
+    const r = credCall("load", `probe-${process.pid}-${Date.now()}`);
+    if (r.status !== 0) return false;
+    credCache.clear();
+    for (const line of r.stdout.split(/\r?\n/)) {
+      const tab = line.indexOf("\t");
+      if (tab < 0 || !line.startsWith(`${SERVICE}:`)) continue;
+      credCache.set(line.slice(SERVICE.length + 1, tab), Buffer.from(line.slice(tab + 1).trim(), "base64").toString("utf8"));
+    }
+    credsLoaded = true;
+    return true;
   },
 };
 

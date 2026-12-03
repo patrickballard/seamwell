@@ -64,11 +64,15 @@ if (process.platform === "win32") {
     const key = `test-${process.pid}-${Date.now()}`;
     const value = 'ghp_abc "quoted" $notavar `tick` ünïcödé\nsecond line';
     try {
+      // A single read, before anything is cached.
+      assert.equal(store.get(`${key}-missing`), undefined);
       store.set(key, value);
+      // Loading reads every Seamwell credential back from the Credential Manager, not the cache.
+      assert.equal(store.probe(), true);
       assert.equal(store.get(key), value);
       store.delete(key);
-      // A fresh read (not the cache) after deleting finds nothing.
-      assert.equal(store.get(`${key}-missing`), undefined);
+      assert.equal(store.probe(), true);
+      assert.equal(store.get(key), undefined);
     } finally {
       store.delete(key);
     }
