@@ -16,7 +16,7 @@ npm run dev:fake
 
 ## Before you open a pull request
 
-Run all three. CI runs them too, on macOS and Linux.
+Run all three. CI runs them too, on macOS, Linux and Windows.
 
 ```bash
 npm test

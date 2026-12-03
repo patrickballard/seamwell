@@ -135,7 +135,8 @@ test("MCP config: private file with the approval server and only the chosen serv
   assert.equal(cfg.seamwell.headers.Authorization, "Bearer tok_abc");
   assert.equal(cfg.seamwell.timeout, 3_600_000, "approvals can wait an hour");
   assert.equal(cfg.github.headers["X-MCP-Readonly"], "true");
-  assert.deepEqual(cfg.sentry.args, ["-y", "@sentry/mcp-server@0.51.0"]);
+  // On Windows npx is a batch file, so it runs as `cmd /d /c npx …`.
+  assert.deepEqual(cfg.sentry.args, [...(process.platform === "win32" ? ["/d", "/c", "npx"] : []), "-y", "@sentry/mcp-server@0.51.0"]);
   assert.equal(cfg.sentry.env.SENTRY_ACCESS_TOKEN, "demo", "token passed by env, not argv");
 
   const edits = writeMcpConfig({ ...thread, permission: "edits", mcp: [] }, "http://x", () => undefined);

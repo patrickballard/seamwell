@@ -153,7 +153,7 @@ The app asks only for read access to Metadata, Contents, Pull requests and Actio
 
 Each service is fetched at most once a minute (Refresh skips the cache), and the board refreshes every minute while it's visible. When a service's rate-limit headers show its requests won't last until the limit resets at that pace, such as GitHub without a token (60 requests an hour), its fetches are spread out so they do, keeping a fifth of what's left for Inspect, and Refresh leaves that service alone. Once there aren't enough left for one more fetch, the service isn't fetched again until the reset, not even from Inspect (`lib/board/pace.ts`). If a fetch is rate-limited anyway, its card keeps the last good numbers and says how old they are. Connecting a tool keeps the data from the connection test, so it isn't fetched again straight away, and adds the tool to your stack. Inbox items carry join keys such as the commit SHA, which phase 3 uses to connect a Sentry error to the deploy and commit behind it.
 
-Tokens are stored in the macOS Keychain or the Linux Secret Service when one is available, otherwise in `~/.seamwell/connections.json` with file mode 600 (`SEAMWELL_SECRETS=auto|keychain|file` chooses). The browser only ever sees `••••` plus the last four characters, and API error messages never include the token.
+Tokens are stored in the macOS Keychain, the Linux Secret Service or the Windows Credential Manager when one is available, otherwise in `~/.seamwell/connections.json` with file mode 600 (on Windows, the data folder is locked to your user with `icacls`) (`SEAMWELL_SECRETS=auto|keychain|file` chooses). The browser only ever sees `••••` plus the last four characters, and API error messages never include the token.
 
 Add a service by writing a connector in `lib/board/connectors/`: declare its fields and map API responses to metrics and inbox items. Give it fixtures in `lib/board/fixtures.ts` and a test.
 
@@ -582,7 +582,7 @@ Open **Settings** (⌘, or the gear at the top of the sidebar).
 
 **Where it runs.** Messages are sent by the Seamwell server, so they arrive with no browser tab open. While "a new red problem" is ticked, the server checks the board once a minute, using the same one-minute cache as the board itself.
 
-**Storage.** The URL is a secret: anyone with it can post to your channel. It's stored like the board's tokens, in the macOS Keychain or Linux Secret Service when there is one, otherwise in `~/.seamwell/notify.json` with file mode 600. The browser only ever sees `••••` and the last four characters. **Remove URL** deletes it.
+**Storage.** The URL is a secret: anyone with it can post to your channel. It's stored like the board's tokens, in the macOS Keychain, Linux Secret Service or Windows Credential Manager when there is one, otherwise in `~/.seamwell/notify.json` with file mode 600. The browser only ever sees `••••` and the last four characters. **Remove URL** deletes it.
 
 ### For developers
 
