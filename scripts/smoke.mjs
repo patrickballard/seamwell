@@ -405,6 +405,31 @@ const main = async () => {
     ok(!(await api("/api/connections")).body.connections.find((c) => c.id === "github").configured, "disconnect deletes the saved connection");
   }
 
+  // Apps: pasted code runs sandboxed, inside a host page that pins its frame
+  {
+    const made = await post("/api/apps", { source: "<html><head><title>Smoke app</title></head><body>hi</body></html>", scopes: ["inbox", "nope"] });
+    ok(made.status === 201 && made.body.name === "Smoke app" && made.body.kind === "html" && made.body.scopes.join() === "inbox", "adds a pasted app, named from its title, with only known scopes", JSON.stringify(made.body));
+    const id = made.body.id;
+    const page = async (p) => {
+      const res = await fetch(`${BASE}/api/apps/${id}/${p}`, { headers: { "X-Seamwell-Token": TOKEN, "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-origin" } });
+      return { status: res.status, csp: res.headers.get("content-security-policy") ?? "", xfo: res.headers.get("x-frame-options"), text: await res.text() };
+    };
+    const frame = await page("frame");
+    ok(frame.status === 200 && /^sandbox allow-scripts/.test(frame.csp) && !frame.csp.includes("allow-same-origin") && frame.csp.includes("connect-src 'none'") && !frame.xfo, "the app's page is sandboxed, can't send requests out, and can be framed", frame.csp);
+    ok(frame.text.indexOf("window.seamwell") > -1 && frame.text.indexOf("window.seamwell") < frame.text.indexOf("<title>Smoke app"), "the bridge loads before the app's own code");
+    const host = await page("host");
+    ok(host.status === 200 && host.csp.includes(`frame-src ${BASE}/api/apps/${id}/frame`) && host.text.includes(`/api/apps/${id}/frame?v=`), "the host page frames only this app's page", host.csp);
+    const direct = await fetch(`${BASE}/api/apps/${id}/frame`, { headers: { "X-Seamwell-Token": TOKEN, "Sec-Fetch-Dest": "document" } });
+    ok(direct.status === 400, "an app's page won't open as a page of its own");
+    const opaque = await fetch(`${BASE}/api/threads`, { headers: { Origin: "null", "X-Seamwell-Token": TOKEN } });
+    ok(opaque.status === 403, "a request from a sandboxed app (origin null) is refused");
+    const shell = await fetch(`${BASE}/`, { headers: { "X-Seamwell-Token": TOKEN } });
+    ok((shell.headers.get("content-security-policy") ?? "").includes("frame-src 'self'") && shell.headers.get("x-frame-options") === "DENY", "Seamwell's own pages frame only Seamwell and can't be framed");
+    await api(`/api/apps/${id}/storage`, { method: "PUT", body: JSON.stringify({ key: "n", value: 2 }) });
+    ok((await api(`/api/apps/${id}/storage`)).body.n === 2, "an app's storage saves");
+    ok((await api(`/api/apps/${id}`, { method: "DELETE" })).status === 200 && (await api(`/api/apps/${id}`)).status === 404, "removing an app deletes it");
+  }
+
   console.log(failed ? `\n${failed} check(s) failed` : "\nAll checks passed");
   process.exit(failed ? 1 : 0);
 };

@@ -62,6 +62,9 @@ const notes = [];
 let wake = () => {};
 
 async function run(prompt, images) {
+  // Seamwell adds a note about the thread's skills to a session's first message (plugins-server.ts).
+  // Leave it out of fake.txt, so the smoke test's file checks don't depend on which skills are on.
+  prompt = prompt.replace(/\n\nSkills for this task are in \.agents\/skills\/[^\n]*$/, "");
   out({ type: "system", subtype: "init", model: arg("--model") ?? "fake-model" });
   const resumed = forked ? ` (forked from ${arg("--resume")})` : args.includes("--resume") ? " (resumed)" : "";
 
