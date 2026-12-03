@@ -22,3 +22,10 @@ test("the desktop app's own pages use the brand files unchanged", () => {
     assert.equal(fs.readFileSync(path.join(root, "desktop/pages", f), "utf8"), fs.readFileSync(path.join(root, "brand", f), "utf8"), `desktop/pages/${f} differs from brand/${f}`);
   }
 });
+
+test("the website uses the brand files unchanged", () => {
+  const root = path.resolve(__dirname, "..");
+  for (const f of ["tokens.css", "mark.svg"]) {
+    assert.equal(fs.readFileSync(path.join(root, "site", f), "utf8"), fs.readFileSync(path.join(root, "brand", f), "utf8"), `site/${f} differs from brand/${f}: copy brand/${f} into site/`);
+  }
+});

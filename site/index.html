@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seamwell: production problems, ranked and fixed by your coding agent</title>
+  <meta name="description" content="Seamwell joins GitHub, Vercel, Sentry, Stripe and the rest of your stack into one ranked inbox, hands the fix to your coding agent in its own git worktree, and checks it worked in production. Free, open source, runs on your computer.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e9ebf0">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090b">
+  <link rel="canonical" href="https://seamwell.vercel.app/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.png" type="image/png" sizes="64x64">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Seamwell">
+  <meta property="og:title" content="Seamwell: production problems, ranked and fixed by your coding agent">
+  <meta property="og:description" content="One ranked inbox for GitHub, Vercel, Sentry, Stripe and the rest. Fix with Claude Code or another agent in a git worktree, then check it worked. Free and local.">
+  <meta property="og:url" content="https://seamwell.vercel.app/">
+  <meta property="og:image" content="https://seamwell.vercel.app/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Seamwell: your production problems, ranked, and fixed by your coding agent">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/main.js" defer></script>
+</head>
+<body>
+  <a class="sr-only skip" href="#main">Skip to content</a>
+
+  <div class="nav-wrap wrap">
+    <header class="nav glass">
+      <a class="brand" href="/"><img src="/mark.svg" alt="" width="22" height="22">Seamwell</a>
+      <nav class="nav-links" aria-label="Main">
+        <a class="opt" href="#how">How it works</a>
+        <a class="opt" href="#apps">Apps</a>
+        <a class="opt" href="#privacy">Privacy</a>
+        <a href="https://github.com/patrickballard/seamwell">GitHub</a>
+      </nav>
+      <a class="btn primary sm" href="/download">Download</a>
+    </header>
+  </div>
+
+  <main id="main">
+    <div class="hero wrap">
+      <span class="badge"><span class="dot ok"></span>Free and open source · Early beta</span>
+      <h1>Your production problems, ranked, and fixed by your coding agent</h1>
+      <p class="lede">Seamwell reads GitHub, Vercel, Sentry, Stripe and the rest of your stack, puts what's broken in one inbox ranked by what it costs you, and hands the fix to Claude Code or another agent. Then it checks the fix worked in production.</p>
+
+      <div class="get" data-get>
+        <div class="get-row">
+          <a class="btn primary lg" data-primary href="https://github.com/patrickballard/seamwell/releases/latest/download/Seamwell-mac-arm64.dmg">
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5v9M5.2 7.8 9 11.6l3.8-3.8M3 15.5h12"/></svg>
+            <span data-label>Download for Mac</span>
+          </a>
+        </div>
+        <p class="get-note" data-note><span data-for>Apple Silicon</span> · <a data-alt="mac-x64" href="https://github.com/patrickballard/seamwell/releases/latest/download/Seamwell-mac-x64.dmg">Intel Mac</a> · <a data-alt="windows" href="https://github.com/patrickballard/seamwell/releases/latest/download/Seamwell-windows-x64.exe">Windows</a> · <a href="/download">How to install</a></p>
+        <p class="get-note get-or">Or in a terminal, on macOS or Linux with Node.js 20.9+</p>
+        <div class="cmd" id="terminal">
+          <span class="prompt" aria-hidden="true">$</span><code>npx seamwell</code>
+          <button class="copy" type="button" data-copy="npx seamwell" aria-label="Copy npx seamwell">
+            <svg class="idle" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="2"/><path d="M10.5 3.2A1.7 1.7 0 0 0 9 2.5H4.2A1.7 1.7 0 0 0 2.5 4.2V9c0 .6.3 1.2.8 1.5"/></svg>
+            <svg class="done" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>
+          </button>
+        </div>
+        <p class="get-note">Add <code>--demo</code> to try it with sample data first.</p>
+        <p class="get-note">Using Claude Code? Its debugging skills are a plugin: <code>/plugin marketplace add patrickballard/seamwell</code></p>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <!--
+        Screenshot or video slot. To use a video instead of the screenshot, replace the <picture> with:
+        <video src="/media/demo.mp4" poster="/images/board-light.png" controls playsinline preload="none"></video>
+        (keep it 16:10, or change aspect-ratio on .window-body in styles.css).
+      -->
+      <figure class="window panel" aria-label="Seamwell's board">
+        <div class="window-bar" aria-hidden="true"><span class="lights"><i></i><i></i><i></i></span><span class="window-title">Seamwell</span></div>
+        <div class="window-body">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="/images/board-dark.png">
+            <img src="/images/board-light.png" width="2000" height="1250" alt="The Seamwell board during an incident: seven problems from seven tools traced to one deploy, a suspect commit with a Fix with agent button, and a ranked inbox.">
+          </picture>
+        </div>
+      </figure>
+      <p class="shot-caption">A checkout bug after one deploy shows up in seven tools. Seamwell shows it as one incident, with the suspect commit. <a href="https://github.com/patrickballard/seamwell/blob/main/docs/media/seamwell-demo-light.mp4">Watch the demo (about a minute)</a></p>
+    </div>
+
+    <section id="how" class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">How it works</p>
+        <h2>From production problem to verified fix</h2>
+        <p>Everything runs on your computer, with read-only tokens and the agent you already use.</p>
+      </div>
+      <ol class="steps">
+        <li class="step card">
+          <span class="step-n">1</span>
+          <h3>Connect your tools</h3>
+          <p>Add a read-only token for each service you use. The tokens stay on your machine.</p>
+          <div class="step-demo" aria-hidden="true"><span class="badge"><span class="dot ok"></span>GitHub</span><span class="badge"><span class="dot ok"></span>Vercel</span><span class="badge"><span class="dot ok"></span>Sentry</span><span class="badge"><span class="dot ok"></span>Stripe</span></div>
+        </li>
+        <li class="step card">
+          <span class="step-n">2</span>
+          <h3>One ranked inbox</h3>
+          <p>Problems that start together become one incident with a suspect commit. Everything else is ranked by roughly how much money is at risk.</p>
+          <div class="step-demo" aria-hidden="true"><span class="badge red">$348 at risk</span><span class="badge red">38 users</span></div>
+        </li>
+        <li class="step card">
+          <span class="step-n">3</span>
+          <h3>Fix with agent</h3>
+          <p>Seamwell gathers the stack trace, logs and suspect diff. Your agent works in its own git worktree, and commands wait for your OK.</p>
+          <div class="step-demo" aria-hidden="true"><span class="badge blue"><span class="dot run"></span>Working</span><span class="badge orange">Waiting for you</span></div>
+        </li>
+        <li class="step card">
+          <span class="step-n">4</span>
+          <h3>Verified fixed</h3>
+          <p>After the fix ships, Seamwell watches the signal it came from. If the problem comes back, the thread reopens with the new evidence.</p>
+          <div class="step-demo" aria-hidden="true"><span class="badge green"><span class="dot ok"></span>Verified fixed</span></div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="wrap">
+      <div class="split">
+        <div>
+          <p class="eyebrow">You stay in charge</p>
+          <div class="section-head">
+            <h2>The agent does the work. You make the calls.</h2>
+          </div>
+          <ul class="points">
+            <li><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 9.5 3.2 3.2L14 5.5"/></svg><span><strong>Its own worktree and branch.</strong> Agents never touch your checkout.</span></li>
+            <li><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 9.5 3.2 3.2L14 5.5"/></svg><span><strong>Ask me mode.</strong> Edits go through, and every command waits for you.</span></li>
+            <li><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 9.5 3.2 3.2L14 5.5"/></svg><span><strong>Checkpoints.</strong> Put the files back to before any message.</span></li>
+            <li><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 9.5 3.2 3.2L14 5.5"/></svg><span><strong>Nothing ships by itself.</strong> Seamwell opens a pull request when you say so, merges only when you click Merge, and never force-pushes or deploys.</span></li>
+          </ul>
+        </div>
+        <figure class="window panel" aria-label="A fix thread">
+          <div class="window-bar" aria-hidden="true"><span class="lights"><i></i><i></i><i></i></span><span class="window-title">Seamwell</span></div>
+          <div class="window-body">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="/images/approval-dark.png">
+              <img src="/images/approval-light.png" width="2000" height="1250" loading="lazy" alt="A fix thread: the agent reads the code, edits it, writes a test, and waits for approval to run npm test.">
+            </picture>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <section id="works-with" class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Works with</p>
+        <h2>Your agent and your stack</h2>
+        <p>Seamwell only reads from your tools. <a href="https://github.com/patrickballard/seamwell/blob/main/docs/tools.md">See what it reads from each one</a>.</p>
+      </div>
+      <div class="groups">
+        <div class="group card wide">
+          <h3>Coding agents</h3>
+          <p>Claude Code is the tested one. The others work too, experimentally, each on your own subscription or key.</p>
+          <ul class="chips">
+            <li class="chip on">Claude Code <small>Tested</small></li>
+            <li class="chip">Codex</li>
+            <li class="chip">Antigravity</li>
+            <li class="chip">Gemini CLI</li>
+            <li class="chip">Grok Build</li>
+            <li class="chip">Cursor CLI</li>
+            <li class="chip">OpenCode</li>
+          </ul>
+        </div>
+        <div class="group card">
+          <h3>Code and deploys</h3>
+          <ul class="chips">
+            <li class="chip on">GitHub <small>Verified</small></li>
+            <li class="chip">GitLab</li>
+            <li class="chip on">Vercel <small>Verified</small></li>
+            <li class="chip">Netlify</li>
+            <li class="chip">Cloudflare</li>
+            <li class="chip">Render</li>
+          </ul>
+        </div>
+        <div class="group card">
+          <h3>Errors and uptime</h3>
+          <ul class="chips">
+            <li class="chip on">Sentry <small>Verified</small></li>
+            <li class="chip">Datadog</li>
+            <li class="chip">Better Stack</li>
+            <li class="chip">PagerDuty</li>
+          </ul>
+        </div>
+        <div class="group card">
+          <h3>Payments and analytics</h3>
+          <ul class="chips">
+            <li class="chip">Stripe</li>
+            <li class="chip">Lemon Squeezy</li>
+            <li class="chip">PostHog</li>
+            <li class="chip">Plausible</li>
+          </ul>
+        </div>
+        <div class="group card">
+          <h3>Issues, backend and AI</h3>
+          <ul class="chips">
+            <li class="chip">Linear</li>
+            <li class="chip">Supabase</li>
+            <li class="chip">Clerk</li>
+            <li class="chip">Replicate</li>
+            <li class="chip">RunPod</li>
+            <li class="chip">Hugging Face</li>
+            <li class="chip">Baseten</li>
+          </ul>
+        </div>
+      </div>
+      <p class="shot-caption">Verified means its numbers matched the tool's own on real accounts. The rest are in beta.</p>
+    </section>
+
+    <section id="apps" class="wrap">
+      <div class="apps panel">
+        <div>
+          <p class="eyebrow">Apps</p>
+          <div class="section-head">
+            <h2>Bring the apps you built with AI</h2>
+            <p>Paste a Claude artifact, a ChatGPT or Gemini canvas, or a v0, Lovable or Bolt export, and it becomes an app in Seamwell's sidebar.</p>
+          </div>
+          <ul class="points">
+            <li><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 9.5 3.2 3.2L14 5.5"/></svg><span><strong>React artifacts just run.</strong> React, Tailwind and their npm imports are loaded for them.</span></li>
+            <li><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 9.5 3.2 3.2L14 5.5"/></svg><span><strong>Your data, if you allow it.</strong> An app can read the inbox, metrics, threads or usage, and suggest a task for an agent, which you start yourself.</span></li>
+            <li><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 9.5 3.2 3.2L14 5.5"/></svg><span><strong>Sandboxed.</strong> Apps can't see Seamwell's sign-ins, and one that reads your data can't send requests to other sites.</span></li>
+          </ul>
+        </div>
+        <div class="apps-list" aria-hidden="true">
+          <div class="apps-label">Apps</div>
+          <div class="app-item on">
+            <span class="app-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 13V8M8 13V3M13 13V6"/></svg></span>
+            <span class="t">Churn dashboard</span><span class="s">Claude artifact · React</span>
+            <span class="badge blue">Reads inbox</span>
+          </div>
+          <div class="app-item">
+            <span class="app-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2.5" width="10" height="11" rx="2"/><path d="M5.5 5.5h5M5.5 8.5h1M9.5 8.5h1M5.5 11h1M9.5 11h1"/></svg></span>
+            <span class="t">Refund calculator</span><span class="s">v0 export</span>
+            <span class="badge">Offline</span>
+          </div>
+          <div class="app-item">
+            <span class="app-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 5 1.5 1.5L7 4M3 11l1.5 1.5L7 10M9.5 5.5H13M9.5 11.5H13"/></svg></span>
+            <span class="t">Launch checklist</span><span class="s">HTML · saves its own data</span>
+            <span class="badge">Storage</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy" class="wrap">
+      <div class="section-head">
+        <p class="eyebrow">Privacy</p>
+        <h2>Everything stays on your computer</h2>
+        <p>There's no Seamwell account and no Seamwell server. It talks only to the tools you connect and the agent you choose.</p>
+      </div>
+      <ul class="facts">
+        <li class="fact card">
+          <span class="fact-icon"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="13" height="9" rx="2"/><path d="M6.5 15.5h5M9 12.5v3"/></svg></span>
+          <h3>Local only</h3>
+          <p>It listens only on 127.0.0.1, refuses requests from other sites, and makes a new access token every launch.</p>
+        </li>
+        <li class="fact card">
+          <span class="fact-icon"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="9" r="3.5"/><path d="M10 9h6M13.5 9v2.5M16 9v2"/></svg></span>
+          <h3>Tokens stay with you</h3>
+          <p>Read-only tokens live in your system keychain or a file only you can read. The page never sees them.</p>
+        </li>
+        <li class="fact card">
+          <span class="fact-icon"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 5.5 3.5 3.5-3.5 3.5M9 13h5.5"/></svg></span>
+          <h3>Your agent, your account</h3>
+          <p>Seamwell launches the agent CLI you already use. It doesn't wrap a model API or send your code anywhere.</p>
+        </li>
+        <li class="fact card">
+          <span class="fact-icon"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 9s2.4-4.5 6.5-4.5S15.5 9 15.5 9s-2.4 4.5-6.5 4.5S2.5 9 2.5 9Z"/><path d="M3 15 15 3"/></svg></span>
+          <h3>No telemetry</h3>
+          <p>Seamwell sends no usage data anywhere. The desktop app only asks GitHub once per launch whether there's a newer version. This website has no cookies, analytics or trackers.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="wrap">
+      <div class="cta panel">
+        <h2>Try it on your own stack</h2>
+        <p>Free and open source under the MIT licence.</p>
+        <div class="get" data-get>
+          <div class="get-row">
+            <a class="btn primary lg" data-primary href="https://github.com/patrickballard/seamwell/releases/latest/download/Seamwell-mac-arm64.dmg">
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5v9M5.2 7.8 9 11.6l3.8-3.8M3 15.5h12"/></svg>
+              <span data-label>Download for Mac</span>
+            </a>
+          </div>
+          <p class="get-note" data-note><span data-for>Apple Silicon</span> · <a data-alt="mac-x64" href="https://github.com/patrickballard/seamwell/releases/latest/download/Seamwell-mac-x64.dmg">Intel Mac</a> · <a data-alt="windows" href="https://github.com/patrickballard/seamwell/releases/latest/download/Seamwell-windows-x64.exe">Windows</a> · <a href="/download">How to install</a></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="foot">
+        <a class="brand" href="/"><img src="/mark.svg" alt="" width="18" height="18">Seamwell</a>
+        <nav aria-label="Footer">
+          <a href="/download">Download</a>
+          <a href="https://github.com/patrickballard/seamwell">GitHub</a>
+          <a href="https://www.npmjs.com/package/seamwell">npm</a>
+          <a href="https://github.com/patrickballard/seamwell/blob/main/SECURITY.md">Security</a>
+          <a href="https://github.com/patrickballard/seamwell/blob/main/LICENSE">MIT licence</a>
+        </nav>
+      </div>
+      <p class="foot-small">Product names are trademarks of their owners and are used only to say what Seamwell works with.</p>
+    </div>
+  </footer>
+</body>
+</html>

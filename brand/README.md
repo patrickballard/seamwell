@@ -4,6 +4,7 @@ One look everywhere: the app, the desktop app's own pages (start-up, missing age
 
 - `tokens.css`: colours, fonts and shadows, light and dark. A copy of the `:root` blocks in `app/globals.css`; `lib/brand.test.ts` fails if they drift. Change them in `app/globals.css` first, then copy.
 - `mark.svg`: the mark from the app's sidebar (blue rounded square, two white dots). Use it for the website logo and favicon.
+- `site/` (the website) and `desktop/pages/` keep copies of `tokens.css` and `mark.svg`. After changing them here, copy them there too; `lib/brand.test.ts` fails until you do.
 - `app-icon.svg`: the same mark on Apple's 1024 icon grid, for the Mac and Windows app icons.
 
 What makes it look like Seamwell (from `app/globals.css`):

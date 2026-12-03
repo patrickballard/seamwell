@@ -1,0 +1,65 @@
+name: Desktop app
+
+# Builds the Mac app (unpacked, Apple Silicon) and launches it with a fresh data folder. The app saves a
+# screenshot and quits once Seamwell has loaded in its window (SEAMWELL_DESKTOP_SNAPSHOT in desktop/main.js);
+# if the server fails, no screenshot is saved and the job fails. The screenshot is kept as an artifact.
+
+on:
+  push:
+    branches: [main]
+    paths: ["desktop/**", "brand/**", "scripts/package.mjs", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["desktop/**", "brand/**", "scripts/package.mjs", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Build the server
+        run: |
+          npm ci
+          npm run package
+
+      - name: Build the app
+        working-directory: desktop
+        run: |
+          npm ci
+          npx electron-builder --config electron-builder.config.cjs --mac dir --arm64 --publish never
+
+      - name: Launch it and wait for Seamwell to load
+        working-directory: desktop
+        env:
+          SEAMWELL_SECRETS: file
+        run: |
+          export SEAMWELL_DATA="$RUNNER_TEMP/seamwell-data"
+          export SEAMWELL_DESKTOP_SNAPSHOT="$RUNNER_TEMP/desktop.png"
+          perl -e 'alarm 120; exec @ARGV' out/mac-arm64/Seamwell.app/Contents/MacOS/Seamwell 2>&1 | tee "$RUNNER_TEMP/app.log" || true
+          grep -q "^snapshot: .*(http://127.0.0.1:" "$RUNNER_TEMP/app.log" || { echo "Seamwell didn't load in the app window"; exit 1; }
+          test "$(wc -c < "$SEAMWELL_DESKTOP_SNAPSHOT")" -gt 20000
+
+      - name: Keep the screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-screenshot
+          path: ${{ runner.temp }}/desktop.png
+          if-no-files-found: ignore
