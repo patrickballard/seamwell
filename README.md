@@ -29,7 +29,7 @@ When you're ready to use it for real:
 npx seamwell
 ```
 
-You need macOS or Linux, Node.js 20.9 or newer, git, and a coding agent installed and signed in: [Claude Code](https://claude.com/claude-code) is the tested one. Codex, Antigravity, Gemini CLI (with a paid Gemini API key: Google stopped personal sign-ins in June 2026), Grok Build, Cursor CLI and OpenCode work too, experimentally, each on your own subscription or key. Seamwell listens only on `127.0.0.1` and keeps its data in `~/.seamwell`.
+You need macOS, Linux or Windows, Node.js 20.9 or newer, git (on Windows, [Git for Windows](https://git-scm.com)), and a coding agent installed and signed in: [Claude Code](https://claude.com/claude-code) is the tested one. Codex, Antigravity, Gemini CLI (with a paid Gemini API key: Google stopped personal sign-ins in June 2026), Grok Build, Cursor CLI and OpenCode work too, experimentally, each on your own subscription or key. Seamwell listens only on `127.0.0.1` and keeps its data in `~/.seamwell`.
 
 **Claude Code plugin.** Seamwell's debugging skills (incident fix, systematic debugging, verify before done, security review) work in any project, with or without Seamwell running:
 
@@ -74,7 +74,7 @@ Seamwell only reads from your tools. [tools.md](docs/tools.md) lists what it rea
 ## Privacy and security
 
 - **Local only, and only your browser.** The server binds to `127.0.0.1` and refuses requests from other sites. Each launch also makes a new token: `npx seamwell` opens your browser with it, and anything else on the computer, including the agents Seamwell starts, gets turned away. If you open Seamwell some other way, use the link it prints.
-- **Tokens stay on your machine,** in the macOS Keychain or Linux Secret Service, or in a file only you can read. The browser never sees them.
+- **Tokens stay on your machine,** in the macOS Keychain, Linux Secret Service or Windows Credential Manager, or in a file only you can read. The browser never sees them.
 - **Your agent, your account.** Seamwell launches the CLI you already use. It doesn't wrap a model API or proxy your code anywhere.
 - **No telemetry.** Seamwell sends no usage data anywhere. The desktop app asks GitHub once per launch whether there's a newer version, and that's all.
 
@@ -93,7 +93,7 @@ Seamwell is early. What's been checked, and what hasn't:
 - **Newer agent options** have run on real Claude Code 2.1.333: images, model and effort, the spend cap stopping a run, forking a thread with its conversation, Plan first with approval, and messages sent while the agent works.
 - **Apps** have run in a Chromium browser with an HTML app and a Claude-style React artifact (Recharts, lucide-react, Tailwind): live inbox and usage data, storage, and a suggested thread. A probe app confirmed the sandbox blocks Seamwell's API, cookies, the parent page, popups, requests to other sites and navigating away. Linked apps on sites that refuse framing (claude.ai, chatgpt.com) open in a new tab instead.
 - **Slack notifications** have been tested against a local receiver, not Slack itself.
-- macOS and Linux. Windows isn't tested.
+- macOS and Linux. **Windows** passes the unit, smoke and package tests in CI (GitHub's windows-latest), but hasn't been used on a real Windows PC yet, and no real agent has run there.
 
 ## Learn more
 

@@ -93,9 +93,32 @@ Add a tool by writing a connector in `lib/board/connectors/` with its fields, `f
 | `SEAMWELL_CLAUDE_BIN` | `claude` | Path to the Claude Code CLI |
 | `SEAMWELL_CODEX_BIN` | `codex` | Path to the Codex CLI |
 | `SEAMWELL_GH_BIN` | `gh` | Path to the GitHub CLI, used for pull requests and CI |
-| `SEAMWELL_SECRETS` | `auto` | Where tokens go: `keychain` (macOS Keychain or Linux Secret Service), `file`, or `auto` to use the keychain when there is one |
+| `SEAMWELL_SECRETS` | `auto` | Where tokens go: `keychain` (macOS Keychain, Linux Secret Service or Windows Credential Manager), `file`, or `auto` to use the keychain when there is one |
+| `SEAMWELL_IPC` | unset | `1` makes the server listen for the shutdown message on its IPC channel (see below) |
 | `SEAMWELL_DEMO` | unset | `1` shows sample data for every tool |
 | `SEAMWELL_DEMO_AGENT` | unset | With `SEAMWELL_DEMO`, the scripted agent to run instead of Claude Code (`bin/demo-agent.cjs`) |
+
+## Stopping the server
+
+Stopping the server must stop its agents too, or they keep editing unattended. On macOS and Linux a signal does that. Windows has no signals to send, so the launcher (`bin/seamwell.mjs`) and the desktop app ask instead, in either of two ways (`lib/shutdown.ts`):
+
+- **IPC.** Start the server with an IPC channel (`stdio: [..., "ipc"]`) and `SEAMWELL_IPC=1`, then send `{ type: "seamwell:shutdown" }`. If the channel closes without that message (the parent died), the server shuts down the same way.
+- **HTTP.** `POST /api/shutdown` with the launch token (`X-Seamwell-Token: <token>`, or the session cookie), like every other route. It answers `202 {"ok":true,"stopped":<n>}`.
+
+Either way the server stops every agent and setup command with everything they started (`taskkill /T /F` on Windows), then exits with code 0 within about a second. Force it yourself (`taskkill /T /F`, `SIGKILL`) if it hasn't exited after a few seconds.
+
+## Windows
+
+Windows runs the same code, through `bin/platform.mjs` (typed in `lib/platform.ts`):
+
+- Agents installed with npm are `.cmd` files there. Seamwell finds commands on `PATH` with `PATHEXT` and runs npm's shims as `node <script>`, so no shell is involved. Other batch files go through `cmd.exe` with every argument escaped.
+- Every program Seamwell starts, git and gh included, is started by its absolute path from `PATH`, never from the current folder (Windows would otherwise run a `git.exe` the agent put in the worktree first). Relative `PATH` entries are skipped, and the server sets `NoDefaultCurrentDirectoryInExePath=1` for the programs it starts.
+- Git's hooks path is `/dev/null` on macOS and Linux. On Windows git would read that as `C:\dev\null`, a folder anyone can create, so there it's `C:\Windows\System32\kernel32.dll\seamwell-no-hooks`: a path inside a protected system file, where no folder can exist.
+- `.seamwell/setup.ps1` runs with PowerShell if there is one; otherwise `.seamwell/setup.sh` runs with Git for Windows' `sh.exe`.
+- Tokens go to the Windows Credential Manager through PowerShell (no native module); the data folder is locked to your user with `icacls`.
+- `npm run …` scripts set their environment in `scripts/run.mjs`, since cmd.exe has no `VAR=x command`.
+
+CI runs everything on `windows-latest`. Nobody has used it on a real Windows PC yet.
 
 ## Sign in with GitHub
 

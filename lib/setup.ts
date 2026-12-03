@@ -1,13 +1,14 @@
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { git } from "./git";
+import { envValue, gitShell, killTree, spawnTool } from "./platform";
 
 /**
  * Worktree setup: a fresh worktree has none of the untracked files a project needs to run.
  * Before the agent starts we (1) copy the repo's ignored .env files, (2) bring in dependencies,
  * cloning node_modules copy-on-write when the lockfile matches and installing otherwise, and
- * (3) run `.seamwell/setup.sh` if the repo has one. Every step is best-effort: a failure is
+ * (3) run `.seamwell/setup.sh` if the repo has one (on Windows, `.seamwell/setup.ps1` if there is one,
+ * else setup.sh with Git for Windows' sh.exe). Every step is best-effort: a failure is
  * reported in the thread and the agent still starts, since it can usually install things itself.
  */
 
@@ -51,7 +52,7 @@ const RUNS_CODE = new Set([
  * agent's own work, and installing runs whatever those files say, outside any approval.
  */
 export async function changedSetupFiles(worktree: string, base: string): Promise<string[]> {
-  const out = (args: string[]) => git(worktree, args).then((s) => s.split("\n").filter(Boolean));
+  const out = (args: string[]) => git(worktree, args).then((s) => s.split(/\r?\n/).filter(Boolean));
   const [tracked, untracked] = await Promise.all([out(["diff", "--name-only", base, "--"]), out(["ls-files", "--others", "--exclude-standard"])]);
   return [...new Set([...tracked, ...untracked])].filter((f) => f.startsWith(".seamwell/") || RUNS_CODE.has(path.basename(f))).sort();
 }
@@ -120,22 +121,22 @@ interface RunResult {
 function run(cmd: string, args: string[], cwd: string, opts: { signal?: AbortSignal; env?: Record<string, string | undefined>; timeout?: number }): Promise<RunResult> {
   return new Promise((resolve) => {
     let out = "";
+    const win = process.platform === "win32";
     // Own process group, so Stop and timeouts reach everything the command started
     // (npm and shell scripts spawn children that would otherwise keep running and hold the pipes open).
-    const child = spawn(cmd, args, {
-      cwd,
-      env: { ...process.env, ...opts.env } as NodeJS.ProcessEnv,
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: true,
-    });
+    // Windows has no process groups: killTree stops the whole tree with taskkill instead.
+    const env = { ...process.env, ...opts.env } as NodeJS.ProcessEnv;
+    const child = spawnTool(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: !win });
     const keep = (d: Buffer) => (out = (out + d.toString()).slice(-4000));
-    child.stdout.on("data", keep);
-    child.stderr.on("data", keep);
+    child.stdout!.on("data", keep);
+    child.stderr!.on("data", keep);
     const kill = () => {
-      try {
-        if (child.pid) process.kill(-child.pid, "SIGTERM");
-      } catch {
-        child.kill("SIGTERM"); // the group is already gone; make sure the leader is too
+      killTree(child, "SIGTERM", { group: true });
+      // Windows: if anything the command started outlives taskkill, it still holds our pipes, and "close"
+      // would wait for it. Let go of them so Stop and timeouts return now.
+      if (win) {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
       }
     };
     opts.signal?.addEventListener("abort", kill, { once: true });
@@ -151,7 +152,7 @@ function run(cmd: string, args: string[], cwd: string, opts: { signal?: AbortSig
 }
 
 const secs = (start: number) => `${Math.max(0.1, (Date.now() - start) / 1000).toFixed(1)}s`;
-const tail = (s: string) => s.trim().split("\n").slice(-12).join("\n");
+const tail = (s: string) => s.trim().split(/\r?\n/).slice(-12).join("\n");
 
 function sameFile(a: string, b: string) {
   try {
@@ -176,13 +177,23 @@ async function dependencies(o: SetupOptions) {
   if (!plan.workspaces && fs.existsSync(src) && sameFile(path.join(o.repo, plan.lockfile), path.join(o.worktree, plan.lockfile))) {
     const start = Date.now();
     const platform = o.platform ?? process.platform;
-    const args = platform === "darwin" ? ["-cR", src, path.join(o.worktree, "node_modules")] : ["-R", "--reflink=auto", src, path.join(o.worktree, "node_modules")];
-    const r = await run("cp", args, o.worktree, { signal: o.signal, timeout: 5 * 60_000 });
+    const dst = path.join(o.worktree, "node_modules");
+    let r: RunResult;
+    if (platform === "win32") {
+      // No `cp` (and no copy-on-write on NTFS): a plain copy, links kept as links (pnpm uses junctions).
+      r = await fs.promises.cp(src, dst, { recursive: true, verbatimSymlinks: true }).then(
+        () => ({ code: 0, out: "" }),
+        (e: Error) => ({ code: 1, out: e.message }),
+      );
+    } else {
+      const args = platform === "darwin" ? ["-cR", src, dst] : ["-R", "--reflink=auto", src, dst];
+      r = await run("cp", args, o.worktree, { signal: o.signal, timeout: 5 * 60_000 });
+    }
     if (r.code === 0) {
       o.onStep({ ok: true, text: `Cloned node_modules from your checkout in ${secs(start)} (${plan.lockfile} matches)` });
       return;
     }
-    fs.rmSync(path.join(o.worktree, "node_modules"), { recursive: true, force: true });
+    fs.rmSync(dst, { recursive: true, force: true, maxRetries: 5 });
     if (o.signal?.aborted) return;
   }
 
@@ -198,17 +209,39 @@ async function dependencies(o: SetupOptions) {
   }
 }
 
+/** The setup script to run and how: `sh setup.sh`, or on Windows `setup.ps1` with PowerShell, or `setup.sh` with Git for Windows' sh. */
+export function setupCommand(worktree: string, platform: NodeJS.Platform = process.platform, env: Record<string, string | undefined> = process.env) {
+  const dir = path.join(worktree, ".seamwell");
+  const sh = path.join(dir, "setup.sh");
+  const ps1 = path.join(dir, "setup.ps1");
+  if (platform === "win32" && fs.existsSync(ps1)) {
+    return { name: ".seamwell/setup.ps1", cmd: "powershell", args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", ps1] };
+  }
+  if (!fs.existsSync(sh)) return undefined;
+  if (platform !== "win32") return { name: ".seamwell/setup.sh", cmd: "sh", args: [sh] };
+  const all = { ...process.env, ...env };
+  const shell = gitShell({ env: all });
+  if (!shell) return { name: ".seamwell/setup.sh", missing: true as const };
+  // Git's Unix tools (sleep, cp, sed…) live beside its sh.exe: put them first on PATH, as Git Bash does.
+  const PATH = [path.dirname(shell), envValue(all, "PATH", platform)].filter(Boolean).join(";");
+  return { name: ".seamwell/setup.sh", cmd: shell, args: [sh], env: { PATH } };
+}
+
 async function setupScript(o: SetupOptions) {
-  const script = path.join(o.worktree, ".seamwell", "setup.sh");
-  if (!fs.existsSync(script)) return;
+  const c = setupCommand(o.worktree, o.platform, o.env);
+  if (!c) return;
+  if (!c.cmd) {
+    o.onStep({ ok: false, text: "Didn't run .seamwell/setup.sh: running shell scripts on Windows needs Git for Windows (git-scm.com). Or add a .seamwell/setup.ps1." });
+    return;
+  }
   const start = Date.now();
-  const r = await run("sh", [script], o.worktree, {
+  const r = await run(c.cmd, c.args, o.worktree, {
     signal: o.signal,
-    env: { ...o.env, SEAMWELL_REPO: o.repo, SEAMWELL_WORKTREE: o.worktree },
+    env: { ...o.env, ...("env" in c ? c.env : {}), SEAMWELL_REPO: o.repo, SEAMWELL_WORKTREE: o.worktree },
   });
   if (o.signal?.aborted) return;
-  if (r.code === 0) o.onStep({ ok: true, text: `Ran .seamwell/setup.sh in ${secs(start)}`, detail: tail(r.out) || undefined });
-  else o.onStep({ ok: false, text: `.seamwell/setup.sh failed (exit ${r.code}). The agent will start anyway.`, detail: tail(r.out) });
+  if (r.code === 0) o.onStep({ ok: true, text: `Ran ${c.name} in ${secs(start)}`, detail: tail(r.out) || undefined });
+  else o.onStep({ ok: false, text: `${c.name} failed (exit ${r.code}). The agent will start anyway.`, detail: tail(r.out) });
 }
 
 export async function prepareWorktree(o: SetupOptions): Promise<{ aborted: boolean }> {

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { secretStore, storageLabel } from "../secrets";
-import { DATA_DIR } from "../store";
+import { DATA_DIR, renameRetry } from "../store";
 import type { Connector, ConnectionView, ServiceId } from "./types";
 
 /**
@@ -34,7 +34,7 @@ function write(s: Store) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = `${FILE}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(s, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, FILE);
+  renameRetry(tmp, FILE);
   fs.chmodSync(FILE, 0o600);
 }
 

@@ -10,6 +10,7 @@ import { board, CONNECTORS, configFor } from "@/lib/board/service";
 import type { ServiceId } from "@/lib/board/types";
 import { createWorktree, currentBranch, repoRoot } from "@/lib/git";
 import { body, error, guard, json } from "@/lib/http";
+import { cleanPastedPath } from "@/lib/paths";
 import { ensureWatcher } from "@/lib/pr-watch";
 import { startThread, view } from "@/lib/runtime";
 import { listThreads, listWatched, putThread, WORKTREES_DIR } from "@/lib/store";
@@ -80,7 +81,8 @@ export async function POST(req: Request) {
     plugins: string[];
   }>(req);
   const prompt = typeof b.prompt === "string" ? b.prompt.trim() : "";
-  const repoPath = typeof b.repoPath === "string" ? b.repoPath.trim() : "";
+  // Pasted paths may come quoted (Windows' "Copy as path").
+  const repoPath = typeof b.repoPath === "string" ? cleanPastedPath(b.repoPath) : "";
   if (!isAgentId(b.agent)) return error(400, "Pick one of the agents.");
   // Modes the agent can't do (Codex has no approvals) fall back to "edits".
   const permission: PermissionMode = permissionFor(b.agent, b.permission);
@@ -101,7 +103,9 @@ export async function POST(req: Request) {
   // Agents that don't report cost can't have a cap enforced, so it's only kept for those that do.
   const spendCap = ADAPTERS[b.agent].caps.cost ? parseCap(b.spendCap) : null;
   if (spendCap === undefined) return error(400, "Write the spend cap as a dollar amount of at least $0.01, like 5 or 2.50.");
-  if (!path.isAbsolute(repoPath)) return error(400, "Use the repository's full path, starting with /.");
+  if (!path.isAbsolute(repoPath)) {
+    return error(400, process.platform === "win32" ? "Use the repository's full path, like C:\\Users\\you\\code\\my-app." : "Use the repository's full path, starting with /.");
+  }
   if (!fs.existsSync(repoPath) || !fs.statSync(repoPath).isDirectory()) {
     return error(400, `No folder at ${repoPath}.`);
   }

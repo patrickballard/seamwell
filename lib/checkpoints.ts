@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { SAFE_GIT, checkGitLink } from "./git-safe";
+import { SAFE_GIT, checkGitLink, gitBin } from "./git-safe";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -23,13 +23,14 @@ const SEAMWELL_ID = {
 
 function g(cwd: string, args: string[], opts: { env?: Record<string, string>; input?: string } = {}): string {
   checkGitLink(cwd);
-  return execFileSync("git", [...SAFE_GIT, ...args], {
+  return execFileSync(gitBin(), [...SAFE_GIT, ...args], {
     cwd,
     env: { ...process.env, ...opts.env },
     input: opts.input,
     maxBuffer: 64 * 1024 * 1024,
     stdio: ["pipe", "pipe", "pipe"],
     timeout: 120_000,
+    windowsHide: true,
   }).toString();
 }
 
@@ -46,7 +47,7 @@ function withTempIndex<T>(worktree: string, copyReal: boolean, fn: (env: Record<
     }
     return fn({ GIT_INDEX_FILE: index });
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
@@ -104,7 +105,7 @@ export function restoreFiles(worktree: string, current: string, target: string):
   for (const file of remove) {
     const abs = path.resolve(root, file);
     if (!abs.startsWith(root + path.sep)) continue;
-    fs.rmSync(abs, { force: true });
+    fs.rmSync(abs, { force: true, maxRetries: 5 });
     // Tidy folders this left empty. rmdir refuses non-empty ones, so ignored files keep their folder.
     for (let dir = path.dirname(abs); dir !== root && dir.startsWith(root + path.sep); dir = path.dirname(dir)) {
       try {

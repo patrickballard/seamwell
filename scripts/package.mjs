@@ -45,6 +45,8 @@ fs.writeFileSync(path.join(out, "package.json"), JSON.stringify({ private: true,
 // packaged (the build folder doesn't exist on anyone else's machine), and it would publish the
 // packager's username, so replace it. Then refuse to ship if any home path is left.
 const home = os.homedir();
+// A path as it can appear in the build: as is, JSON-escaped (Windows backslashes doubled), or with forward slashes.
+const forms = (p) => [...new Set([p, p.replaceAll("\\", "\\\\"), p.replaceAll("\\", "/")])].sort((a, b) => b.length - a.length);
 const texts = [];
 const listText = (dir) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -55,10 +57,14 @@ const listText = (dir) => {
 };
 listText(out);
 for (const p of texts) {
-  const s = fs.readFileSync(p, "utf8");
-  if (s.includes(root)) fs.writeFileSync(p, s.split(root).join("/seamwell"));
+  let s = fs.readFileSync(p, "utf8");
+  const before = s;
+  for (const f of forms(root)) s = s.split(f).join("/seamwell");
+  if (s !== before) fs.writeFileSync(p, s);
 }
-const leaks = texts.filter((p) => fs.readFileSync(p, "utf8").includes(home)).map((p) => path.relative(out, p));
+// Case-insensitively on Windows, where C:\Users\Runner and c:\users\runner are the same folder.
+const has = (s, needle) => (process.platform === "win32" ? s.toLowerCase().includes(needle.toLowerCase()) : s.includes(needle));
+const leaks = texts.filter((p) => forms(home).some((f) => has(fs.readFileSync(p, "utf8"), f))).map((p) => path.relative(out, p));
 if (leaks.length) {
   console.error(`Refusing to package files that contain your home folder (${home}):\n  ${leaks.join("\n  ")}`);
   process.exit(1);

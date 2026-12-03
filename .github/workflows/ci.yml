@@ -19,8 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-    timeout-minutes: 20
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -48,7 +48,7 @@ jobs:
           SEAMWELL_SECRETS: file
         run: |
           npm run dev:fake > dev.log 2>&1 &
-          for i in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:3101/api/agents && break; sleep 1; done
+          for i in $(seq 1 120); do curl -sf -o /dev/null -H "X-Seamwell-Token: dev-fake-token" http://127.0.0.1:3101/api/agents && break; sleep 1; done
           npm run smoke
         shell: bash
 

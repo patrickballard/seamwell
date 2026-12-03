@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -27,6 +28,7 @@ function state(): StoreState {
     } catch {
       // A data folder you pointed somewhere unusual may not allow it; nothing else depends on it.
     }
+    if (process.platform === "win32") lockToUser(DATA_DIR);
     fs.mkdirSync(EVENTS_DIR, { recursive: true, mode: 0o700 });
     fs.mkdirSync(WORKTREES_DIR, { recursive: true });
     // Logs written before this were readable by other users of the computer.
@@ -49,11 +51,44 @@ function state(): StoreState {
   return g.__swStore;
 }
 
+/**
+ * Windows ignores Unix file modes, so the data folder is locked with icacls instead: inherited
+ * permissions removed, full control for you and SYSTEM only, passed down to everything inside.
+ * Best-effort, like the chmod above.
+ */
+export function lockToUser(dir: string) {
+  try {
+    const who = spawnSync("whoami", ["/user", "/fo", "csv", "/nh"], { encoding: "utf8", windowsHide: true });
+    const sid = /"(S-1-[\d-]+)"/.exec(who.stdout ?? "")?.[1];
+    if (!sid) return;
+    spawnSync("icacls", [dir, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`, "/grant:r", "*S-1-5-18:(OI)(CI)F", "/Q"], { stdio: "ignore", windowsHide: true });
+  } catch {
+    // As above: a folder somewhere unusual may not allow it.
+  }
+}
+
+/**
+ * Renames, retrying briefly: on Windows an antivirus or indexer scanning the new file can hold it
+ * for a moment, and the rename fails with EPERM/EBUSY/EACCES.
+ */
+export function renameRetry(from: string, to: string) {
+  for (let i = 0; ; i++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (i >= 9 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * (i + 1));
+    }
+  }
+}
+
 function saveThreads() {
   const tmp = `${THREADS_FILE}.tmp`;
   // Owner-only: "ask" threads store the token the agent uses to reach the approval tool.
   fs.writeFileSync(tmp, JSON.stringify([...state().threads.values()], null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, THREADS_FILE);
+  renameRetry(tmp, THREADS_FILE);
   fs.chmodSync(THREADS_FILE, 0o600);
 }
 

@@ -1,9 +1,9 @@
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { binPath } from "./agents";
 import { LABEL, fence } from "./fix/context";
-import { SAFE_GIT, SAFE_GIT_ENV, checkGitLink } from "./git-safe";
+import { SAFE_GIT, SAFE_GIT_ENV, checkGitLink, gitBin } from "./git-safe";
 import { git, snapshotWorktree } from "./git";
+import { killTree, spawnTool } from "./platform";
 import type { CheckState, CiCheck, CiStatus, MergeMethod, PullRequest, Thread, ThreadEvent } from "./types";
 
 /**
@@ -53,12 +53,12 @@ export function exec(
     let stderr = "";
     let child;
     try {
-      child = spawn(bin, args, { cwd: opts.cwd, env: { ...process.env, ...SAFE_GIT_ENV, ...opts.env }, stdio: ["pipe", "pipe", "pipe"] });
+      child = spawnTool(bin, args, { cwd: opts.cwd, env: { ...process.env, ...SAFE_GIT_ENV, ...opts.env }, stdio: ["pipe", "pipe", "pipe"] });
     } catch (e) {
       resolve({ code: 127, stdout, stderr: e instanceof Error ? e.message : String(e) });
       return;
     }
-    const timer = setTimeout(() => child.kill("SIGTERM"), opts.timeoutMs ?? 120_000);
+    const timer = setTimeout(() => killTree(child), opts.timeoutMs ?? 120_000);
     // Keep the tail: CI logs can be huge and the end is what matters.
     child.stdout.on("data", (d: Buffer) => (stdout = (stdout + d.toString()).slice(-MAX_OUT)));
     child.stderr.on("data", (d: Buffer) => (stderr = (stderr + d.toString()).slice(-MAX_OUT)));
@@ -123,7 +123,10 @@ export function compareUrl(r: Remote, branch: string, base?: string): string | u
   return `https://${r.host}/${r.owner}/${r.name}/compare/${base ? `${refPath(base)}...` : ""}${refPath(branch)}?expand=1`;
 }
 
-function shellQuote(s: string) {
+/** Quotes an argument for a command you paste into a terminal: a POSIX shell, or on Windows PowerShell or cmd. */
+export function shellQuote(s: string, platform: NodeJS.Platform = process.platform) {
+  // Backslashes and drive colons are plain characters there; double quotes work in both of its shells.
+  if (platform === "win32") return /^[\w@+=:,.~\\/-]+$/.test(s) ? s : `"${s.replace(/"/g, '\\"')}"`;
   return /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
@@ -276,7 +279,7 @@ export async function publish(t: Thread, input: { title: string; body: string },
 
   // From the repo itself, never the worktree, and with no hooks: the worktree's files are the agent's.
   checkGitLink(t.repoPath);
-  const push = await exec("git", [...SAFE_GIT, "push", "--no-verify", "-u", "origin", `${t.branch}:refs/heads/${t.branch}`], {
+  const push = await exec(gitBin(), [...SAFE_GIT, "push", "--no-verify", "-u", "origin", `${t.branch}:refs/heads/${t.branch}`], {
     cwd: t.repoPath,
     // Never wait on a password prompt nobody can see.
     env: { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" },
@@ -453,7 +456,7 @@ const LOG_CHARS = 6000;
 async function logTail(runId: string, repo: string, cwd: string, run: Gh): Promise<string> {
   const r = await run(["run", "view", runId, "--repo", repo, "--log-failed"], { cwd });
   if (r.code !== 0) return `Couldn't fetch this log: ${tail(r.stderr, 300) || `exit code ${r.code}`}`;
-  const lines = r.stdout.replace(ANSI, "").split("\n").filter((l) => l.trim());
+  const lines = r.stdout.replace(ANSI, "").split(/\r?\n/).filter((l) => l.trim());
   const out = lines.slice(-LOG_LINES).join("\n");
   return out.length > LOG_CHARS ? `…${out.slice(-LOG_CHARS)}` : out || "The log was empty.";
 }

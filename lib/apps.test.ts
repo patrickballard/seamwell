@@ -12,7 +12,8 @@ test("createApp: pasted code is detected, named from its title, and keeps only k
   assert.deepEqual(a.scopes, ["inbox"]);
   assert.match(a.id, /^[a-z0-9]{8}$/);
   assert.ok(appSource(a.id)?.includes("Churn watch"));
-  assert.equal(fs.statSync(path.join(DATA_DIR, "apps", `${a.id}.src`)).mode & 0o077, 0, "only you can read it");
+  // Windows has no Unix file modes (the data folder is locked with icacls instead).
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(DATA_DIR, "apps", `${a.id}.src`)).mode & 0o077, 0, "only you can read it");
   const r = await createApp({ source: "export default function Spend() { return null }", name: "  My   spend  " });
   assert.equal(r.kind, "react");
   assert.equal(r.name, "My spend");

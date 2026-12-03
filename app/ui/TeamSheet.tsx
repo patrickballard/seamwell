@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { AGENTS, agentLabel } from "@/lib/agent-info";
+import { AGENTS, agentLabel, installFor } from "@/lib/agent-info";
 import type { AgentId, ThreadView } from "@/lib/types";
-import { PrepareOption, usePrepare } from "./NewThread";
+import { PrepareOption, useOnWindows, usePrepare } from "./NewThread";
 import { IconUsers } from "./Icons";
 import Sheet from "./Sheet";
 import { useAgents } from "./useAgents";
@@ -41,6 +41,7 @@ const ACTIONS: { id: Action; label: string; help: (from: string, to: string) => 
  */
 export default function TeamSheet({ thread, onClose, initial = "handoff" }: { thread: ThreadView; onClose: () => void; initial?: Action }) {
   const agents = useAgents();
+  const windows = useOnWindows();
   const [action, setAction] = useState<Action>(initial);
   const installed = agents.filter((a) => a.installed && (action !== "handoff" || a.id !== thread.agent));
   const [picked, setPicked] = useState<AgentId | "">("");
@@ -118,7 +119,7 @@ export default function TeamSheet({ thread, onClose, initial = "handoff" }: { th
               No other agent is installed.{" "}
               {missing.length > 0 && (
                 <>
-                  Install one, such as {missing[0].label} (<code>{AGENTS[missing[0].id].install}</code>), and sign in to it in a terminal.
+                  Install one, such as {missing[0].label} (<code>{installFor(missing[0].id, windows).install}</code>), and sign in to it in a terminal.
                 </>
               )}
             </p>

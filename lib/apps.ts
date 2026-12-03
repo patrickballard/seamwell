@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { type AppKind, type AppScope, detectKind, SCOPE_IDS, titleOf } from "./app-frame";
-import { DATA_DIR } from "./store";
+import { DATA_DIR, renameRetry } from "./store";
 
 /**
  * Apps you add to Seamwell: a Claude artifact, a ChatGPT or Gemini canvas, a v0 or Lovable export, or
@@ -43,7 +43,7 @@ function writeAtomic(file: string, data: string) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, data, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  renameRetry(tmp, file);
 }
 
 export function listApps(): App[] {
@@ -177,7 +177,7 @@ export function deleteApp(id: string): boolean {
   const apps = listApps();
   if (!apps.some((a) => a.id === id)) return false;
   saveApps(apps.filter((a) => a.id !== id));
-  for (const f of [sourceFile(id), storageFile(id)]) fs.rmSync(f, { force: true });
+  for (const f of [sourceFile(id), storageFile(id)]) fs.rmSync(f, { force: true, maxRetries: 5 });
   return true;
 }
 

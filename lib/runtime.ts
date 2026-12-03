@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { EventEmitter } from "node:events";
 import readline from "node:readline";
@@ -11,6 +11,7 @@ import { attachmentPath } from "./attachments";
 import { configFor } from "./board/service";
 import { APPROVAL_TOOL, APPROVAL_WAIT_MS, threadServers, writeMcpConfig } from "./fix/mcp";
 import { pendingCount } from "./pending";
+import { killTree, spawnTool } from "./platform";
 import { installSkills, skillsNote } from "./plugins-server";
 import { createCheckpoint } from "./checkpoints";
 import { fetchStatus } from "./pr";
@@ -60,16 +61,32 @@ const turns = (g.__swTurns ??= new Map());
 const gx = globalThis as unknown as { __swExitHook?: boolean };
 if (!gx.__swExitHook) {
   gx.__swExitHook = true;
-  process.on("exit", () => {
-    for (const p of procs.values()) p.kill("SIGTERM");
-    for (const ac of preparing.values()) ac.abort();
-  });
+  process.on("exit", () => stopAll({ sync: true }));
   // Ctrl+C or a stop signal must end the server promptly. Left to itself, the HTTP server waits
   // for open connections, and a browser tab keeps a thread's event stream open indefinitely.
   // Exiting runs the "exit" handler above, which stops agents and setup commands first.
   const shutdown = () => process.exit(0);
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
+}
+
+/**
+ * Stops every running agent and setup command, with everything they started. Used on the way out
+ * (the "exit" handler, `/api/shutdown`, the launcher's IPC message): on Windows there are no
+ * signals to forward, so a server that exits without this would leave agents running unattended.
+ * `sync` waits for each to be killed (Windows' taskkill), as an "exit" handler must.
+ */
+export function stopAll(opts: { sync?: boolean } = {}): number {
+  let n = 0;
+  for (const p of procs.values()) {
+    killTree(p, "SIGTERM", { sync: opts.sync });
+    n++;
+  }
+  for (const ac of preparing.values()) {
+    ac.abort();
+    n++;
+  }
+  return n;
 }
 
 export function isRunning(id: string) {
@@ -202,7 +219,7 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
   });
   // A forked thread's first turn resumes the parent's Claude Code session as a new session.
   if (thread.forkSession && thread.sessionId && adapter.caps.forkSession) args.push("--fork-session");
-  const child = spawn(adapter.bin, args, {
+  const child = spawnTool(adapter.bin, args, {
     cwd: thread.worktreePath,
     // Approvals can take a while: give MCP tool calls an hour before the agent gives up waiting.
     // Claude Code 2.1 also aborts a remote MCP call that sends nothing for 5 minutes, which is what
@@ -326,7 +343,7 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
         turn.done = true;
         child.stdin?.end();
         setTimeout(() => {
-          if (procs.get(id) === child) child.kill("SIGTERM");
+          if (procs.get(id) === child) killTree(child);
         }, 3000);
       });
   } else {
@@ -501,11 +518,11 @@ export function stopTurn(id: string): boolean {
     // ACP: ask the agent to stop cleanly first, so its session is saved.
     cancel();
     setTimeout(() => {
-      if (procs.get(id) === p) p.kill("SIGTERM");
+      if (procs.get(id) === p) killTree(p);
     }, 1500);
-  } else p.kill("SIGTERM");
+  } else killTree(p);
   setTimeout(() => {
-    if (procs.get(id) === p) p.kill("SIGKILL");
+    if (procs.get(id) === p) killTree(p, "SIGKILL");
   }, 3000);
   return true;
 }

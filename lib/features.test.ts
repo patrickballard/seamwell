@@ -47,7 +47,8 @@ test("Attachments: staged outside the worktrees, then moved into the thread's ow
   const p = attachmentPath("thr1", claimed);
   assert.equal(path.dirname(p), path.join(ATTACHMENTS_DIR, "thr1"));
   assert.ok(fs.existsSync(p));
-  assert.equal(fs.statSync(p).mode & 0o777, 0o600);
+  // Windows has no Unix file modes (the data folder is locked with icacls instead).
+  if (process.platform !== "win32") assert.equal(fs.statSync(p).mode & 0o777, 0o600);
   // Claiming again (a queued message being sent) finds it in place.
   assert.equal(claimAttachments("thr1", [claimed]).length, 1);
 });

@@ -11,7 +11,7 @@ import path from "node:path";
 
 // `npm run dev:fake` listens on 3101, so the smoke test can never reach your real app on 3100.
 const BASE = process.env.SMOKE_URL ?? "http://127.0.0.1:3101";
-// dev:fake's launch token (package.json); the API answers nothing without it.
+// dev:fake's launch token (scripts/run.mjs); the API answers nothing without it.
 const TOKEN = process.env.SEAMWELL_LAUNCH_TOKEN ?? "dev-fake-token";
 let failed = 0;
 const ok = (cond, name, extra = "") => {
@@ -45,6 +45,9 @@ async function until(fn, what, ms = 15000) {
 }
 const thread = async (id) => (await api(`/api/threads/${id}`)).body;
 const idle = (id) => until(async () => { const t = await thread(id); return !t.thread.running && t; }, "the turn to finish");
+
+/** A file's text with LF line endings: Git for Windows writes CRLF when it restores or checks out files (core.autocrlf). */
+const text = (p) => fs.readFileSync(p, "utf8").replace(/\r\n/g, "\n");
 
 function repo(name, commit = true) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `sw-smoke-${name}-`));
@@ -253,7 +256,7 @@ const main = async () => {
   ok((await scoped("scope=uncommitted")).files?.length === 2 && (await scoped("scope=thread")).files?.length === 2, "Uncommitted and Whole thread work");
   ok((await api(`/api/threads/${cpT.id}/diff?scope=nope`)).status === 400, "rejects an unknown scope");
   const restored = await post(`/api/threads/${cpT.id}/restore`, { seq: userSeqs[1] });
-  const fakeTxt = () => fs.readFileSync(path.join(cpT.worktreePath, "fake.txt"), "utf8");
+  const fakeTxt = () => text(path.join(cpT.worktreePath, "fake.txt"));
   ok(restored.status === 200 && fakeTxt() === "prompt: quick\n" && !fs.existsSync(path.join(cpT.worktreePath, "scratch.txt")), "restore puts the files back as they were before the turn", JSON.stringify(restored.body).slice(0, 200));
   d = await thread(cpT.id);
   ok(d.events.at(-1).text.startsWith("Restored files to before “again”") && d.thread.restore?.eventSeq === d.events.at(-1).seq, "the restore is noted in the thread", d.events.at(-1).text);
@@ -268,7 +271,7 @@ const main = async () => {
   d = await idle(fk.id);
   ok(d.events.find((e) => e.kind === "text")?.text === "Done (forked from fake-session).", "the fork resumes the parent's session with --fork-session", JSON.stringify(d.events.map((e) => e.text)));
   ok(d.thread.sessionId === "fake-session-fork" && !d.thread.forkSession, "the fork gets its own session");
-  ok(fs.readFileSync(path.join(fk.worktreePath, "scratch.txt"), "utf8") === "mine\n" && fs.readFileSync(path.join(fk.worktreePath, "fake.txt"), "utf8").startsWith("prompt: quick\nprompt: again\n"), "the fork starts from the parent's files, uncommitted ones included");
+  ok(text(path.join(fk.worktreePath, "scratch.txt")) === "mine\n" && text(path.join(fk.worktreePath, "fake.txt")).startsWith("prompt: quick\nprompt: again\n"), "the fork starts from the parent's files, uncommitted ones included");
   ok(fs.existsSync(path.join(cpT.worktreePath, "scratch.txt")) && sh(cpT.worktreePath, "status", "--porcelain").includes("scratch.txt") && sh(cpT.worktreePath, "rev-parse", "HEAD") === cpT.baseRef, "the parent is untouched");
   ok((await post(`/api/threads/${cpT.id}/fork`, { prompt: " " })).status === 400, "a fork needs a first message");
   await api(`/api/threads/${fk.id}`, { method: "DELETE" });

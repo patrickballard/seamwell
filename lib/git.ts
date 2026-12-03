@@ -1,19 +1,21 @@
 import { execFile } from "node:child_process";
+import path from "node:path";
 import { promisify } from "node:util";
 import { sameTree, snapshotState } from "./checkpoints";
-import { SAFE_GIT, checkGitLink } from "./git-safe";
+import { SAFE_GIT, checkGitLink, gitBin } from "./git-safe";
 import type { DiffFile } from "./types";
 
 const run = promisify(execFile);
 
 export async function git(cwd: string, args: string[]): Promise<string> {
   checkGitLink(cwd);
-  const { stdout } = await run("git", [...SAFE_GIT, ...args], { cwd, maxBuffer: 64 * 1024 * 1024 });
+  const { stdout } = await run(gitBin(), [...SAFE_GIT, ...args], { cwd, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   return stdout;
 }
 
 export async function repoRoot(dir: string): Promise<string> {
-  return (await git(dir, ["rev-parse", "--show-toplevel"])).trim();
+  // Git for Windows answers C:/Users/…; path.resolve makes it C:\Users\… like every other path here.
+  return path.resolve((await git(dir, ["rev-parse", "--show-toplevel"])).trim());
 }
 
 /** Creates a new branch at the repo's current HEAD (or `at`), checked out in its own directory. Returns the base commit. */
@@ -66,7 +68,16 @@ export async function forkWorktree(from: string, repo: string, worktreePath: str
 }
 
 export async function removeWorktree(repo: string, worktreePath: string) {
-  await git(repo, ["worktree", "remove", "--force", worktreePath]);
+  for (let i = 0; ; i++) {
+    try {
+      await git(repo, ["worktree", "remove", "--force", worktreePath]);
+      return;
+    } catch (e) {
+      // Windows: a file the agent just closed can stay locked for a moment (antivirus, indexer). Try again.
+      if (process.platform !== "win32" || i >= 4) throw e;
+      await new Promise((r) => setTimeout(r, 300 * (i + 1)));
+    }
+  }
 }
 
 /**
@@ -82,7 +93,7 @@ export async function worktreeDiff(worktree: string, base: string, to?: string):
     git(worktree, ["diff", ...range, "--numstat"]),
   ]);
   const files = numstat
-    .split("\n")
+    .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => {
       const [a, r, ...p] = line.split("\t");

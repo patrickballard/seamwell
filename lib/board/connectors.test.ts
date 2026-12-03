@@ -215,7 +215,8 @@ test("Credentials: masked secrets keep the saved token, required fields are enfo
   assert.equal(config.resolveValues(gh, { repo: "a/b" }).values!.token, undefined, "GitHub token is optional for public repos");
   config.saveConfig(gh, { repo: "a/b", token: "github_pat_SECRET1234" });
   const mode = fs.statSync(path.join(tmp, "connections.json")).mode & 0o777;
-  assert.equal(mode, 0o600);
+  // Windows has no Unix file modes (the data folder is locked with icacls instead).
+  if (process.platform !== "win32") assert.equal(mode, 0o600);
 
   const v = config.view(gh);
   assert.equal(v.values.token, "••••1234");

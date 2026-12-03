@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ATTACHMENT_ID, IMAGE_TYPES, MAX_IMAGE_BYTES, checkBatch, sniffImage } from "./attachment-rules";
-import { DATA_DIR } from "./store";
+import { DATA_DIR, renameRetry } from "./store";
 import type { Attachment } from "./types";
 
 /**
@@ -49,7 +49,7 @@ function sweepStaged(now = Date.now()) {
   try {
     for (const f of fs.readdirSync(STAGED)) {
       const p = path.join(STAGED, f);
-      if (now - fs.statSync(p).mtimeMs > STAGED_TTL_MS) fs.rmSync(p, { force: true });
+      if (now - fs.statSync(p).mtimeMs > STAGED_TTL_MS) fs.rmSync(p, { force: true, maxRetries: 5 });
     }
   } catch {}
 }
@@ -74,7 +74,7 @@ export function claimAttachments(threadId: string, input: unknown): Attachment[]
     if (!fs.existsSync(dest)) {
       if (!fs.existsSync(staged)) throw new AttachmentError(`${cleanName(r.name)} has expired. Attach it again.`);
       fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
-      fs.renameSync(staged, dest);
+      renameRetry(staged, dest);
     }
     out.push({ id: a.id, type: a.type, name: cleanName(r.name), size: fs.statSync(dest).size });
   }
@@ -90,5 +90,5 @@ export function attachmentPaths(threadId: string, list: Attachment[] = []) {
 
 /** Removes a thread's attachments, e.g. when a queued message that carried them is deleted. */
 export function removeAttachments(threadId: string, list: Attachment[] = []) {
-  for (const a of list) fs.rmSync(attachmentPath(threadId, a), { force: true });
+  for (const a of list) fs.rmSync(attachmentPath(threadId, a), { force: true, maxRetries: 5 });
 }

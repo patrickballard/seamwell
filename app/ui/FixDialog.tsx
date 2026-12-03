@@ -6,7 +6,7 @@ import type { ContextPack } from "@/lib/fix/context";
 import { agentLabel, caps } from "@/lib/agent-info";
 import type { AgentId, AgentInfo, PermissionMode, ThreadView } from "@/lib/types";
 import { IconBranch, IconChevron, IconDoc, ToneGlyph } from "./Icons";
-import { AgentChoices, PermissionChoices, PrepareOption, requestNotifications, useLastRepo, usePrepare } from "./NewThread";
+import { AgentChoices, PermissionChoices, PrepareOption, requestNotifications, useLastRepo, usePrepare, useRepoPlaceholder } from "./NewThread";
 import { PluginChoices, usePlugins } from "./Plugins";
 import { PlanNextChoice, RunOptions, useRunOptions } from "./RunOptions";
 import { ServiceChip } from "./ServiceChip";
@@ -34,6 +34,7 @@ export default function FixDialog({
   const [prompt, setPrompt] = useState("");
   const [mcp, setMcp] = useState<Set<ServiceId>>(new Set());
   const [repoPath, setRepoPath, rememberRepo] = useLastRepo(demoRepo);
+  const repoPlaceholder = useRepoPlaceholder();
   const [agent, setAgent] = useState<AgentId>(agents.find((a) => a.installed)?.id ?? "claude");
   const [permission, setPermission] = useState<PermissionMode>("ask");
   const [planNext, setPlanNext] = useState<PermissionMode>("ask");
@@ -217,7 +218,7 @@ export default function FixDialog({
             <>
               <div className="field">
                 <label htmlFor="fix-repo">Repository</label>
-                <input id="fix-repo" type="text" className="mono" placeholder="/Users/you/code/my-app" value={repoPath} onChange={(e) => setRepoPath(e.target.value)} required />
+                <input id="fix-repo" type="text" className="mono" placeholder={repoPlaceholder} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} required />
               </div>
 
               <AgentChoices agents={agents} value={agent} onChange={setAgent} name="fix-agent" />
