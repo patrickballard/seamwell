@@ -29,7 +29,9 @@ When you're ready to use it for real:
 npx seamwell
 ```
 
-You need macOS, Linux or Windows, Node.js 20.9 or newer, git (on Windows, [Git for Windows](https://git-scm.com)), and a coding agent installed and signed in: [Claude Code](https://claude.com/claude-code) is the tested one. Codex, Antigravity, Gemini CLI (with a paid Gemini API key: Google stopped personal sign-ins in June 2026), Grok Build, Cursor CLI and OpenCode work too, experimentally, each on your own subscription or key. Seamwell listens only on `127.0.0.1` and keeps its data in `~/.seamwell`.
+Or download the app for [Mac or Windows](https://github.com/patrickballard/seamwell/releases/latest), which needs no Node.js. It isn't signed by Apple or Microsoft yet, so your computer asks once before opening it. On a Mac, open it, then go to System Settings → Privacy & Security and click **Open Anyway**. On Windows, click **More info**, then **Run anyway**.
+
+Either way you need git (on Windows, [Git for Windows](https://git-scm.com)) and a coding agent installed and signed in, and `npx seamwell` also needs Node.js 20.9 or newer on macOS, Linux or Windows. For the agent, [Claude Code](https://claude.com/claude-code) is the tested one. Codex, Antigravity, Gemini CLI (with a paid Gemini API key: Google stopped personal sign-ins in June 2026), Grok Build, Cursor CLI and OpenCode work too, experimentally, each on your own subscription or key. Seamwell listens only on `127.0.0.1` and keeps its data in `~/.seamwell`.
 
 **Claude Code plugin.** Seamwell's debugging skills (incident fix, systematic debugging, verify before done, security review) work in any project, with or without Seamwell running:
 

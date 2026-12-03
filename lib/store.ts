@@ -91,7 +91,8 @@ export function renameRetry(from: string, to: string) {
 }
 
 function saveThreads() {
-  const tmp = `${THREADS_FILE}.tmp`;
+  // Per process, so two writers never rename each other's file away (as test files sharing a folder did).
+  const tmp = `${THREADS_FILE}.${process.pid}.tmp`;
   // Owner-only: "ask" threads store the token the agent uses to reach the approval tool.
   fs.writeFileSync(tmp, JSON.stringify([...state().threads.values()], null, 2), { mode: 0o600 });
   renameRetry(tmp, THREADS_FILE);

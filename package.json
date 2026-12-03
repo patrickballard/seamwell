@@ -1,6 +1,6 @@
 {
   "name": "seamwell",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "From production incident to verified fix: joins up your production tools and hands problems to the coding agent you already use, with you approving each step.",
   "license": "MIT",
   "homepage": "https://github.com/patrickballard/seamwell#readme",

@@ -33,7 +33,7 @@ function read(): Saved {
 
 function write(s: Saved) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = `${FILE}.tmp`;
+  const tmp = `${FILE}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(s, null, 2), { mode: 0o600 });
   renameRetry(tmp, FILE);
   fs.chmodSync(FILE, 0o600);
