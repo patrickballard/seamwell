@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { gitBin } from "./git-safe";
 import { DATA_DIR } from "./store";
 
 /**
@@ -78,7 +79,7 @@ test("a plan with a price becomes one line item", () => {
  */
 export function ensureDemoFixBranch(repo = DEMO_REPO): { branch: string; base: string } | undefined {
   const git = (...a: string[]) =>
-    execFileSync("git", ["-C", repo, "-c", "user.name=Sam Rivera", "-c", "user.email=sam@acme.example", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" }).trim();
+    execFileSync(gitBin(), ["-C", repo, "-c", "user.name=Sam Rivera", "-c", "user.email=sam@acme.example", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" }).trim();
   try {
     const base = git("rev-list", "--max-parents=0", "HEAD").split("\n")[0];
     try {
@@ -91,8 +92,8 @@ export function ensureDemoFixBranch(repo = DEMO_REPO): { branch: string; base: s
     git("worktree", "add", "-q", "-b", DEMO_OLD_BRANCH, tmp, base);
     fs.writeFileSync(path.join(tmp, "lib/checkout.ts"), OLD_FIX_CHECKOUT);
     fs.writeFileSync(path.join(tmp, "lib/checkout.test.ts"), OLD_FIX_TEST);
-    execFileSync("git", ["-C", tmp, "-c", "user.name=Seamwell", "-c", "user.email=seamwell@localhost", "-c", "commit.gpgsign=false", "add", "-A"]);
-    execFileSync("git", ["-C", tmp, "-c", "user.name=Seamwell", "-c", "user.email=seamwell@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "Fail clearly when a plan has no price"]);
+    execFileSync(gitBin(), ["-C", tmp, "-c", "user.name=Seamwell", "-c", "user.email=seamwell@localhost", "-c", "commit.gpgsign=false", "add", "-A"]);
+    execFileSync(gitBin(), ["-C", tmp, "-c", "user.name=Seamwell", "-c", "user.email=seamwell@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "Fail clearly when a plan has no price"]);
     git("worktree", "remove", "--force", tmp);
     return { branch: DEMO_OLD_BRANCH, base };
   } catch {
@@ -109,7 +110,7 @@ export function ensureDemoRepo(): string {
       fs.writeFileSync(path.join(DEMO_REPO, f), body);
     }
     const git = (...a: string[]) =>
-      execFileSync("git", ["-C", DEMO_REPO, "-c", "user.name=Sam Rivera", "-c", "user.email=sam@acme.example", "-c", "commit.gpgsign=false", ...a], { stdio: "ignore" });
+      execFileSync(gitBin(), ["-C", DEMO_REPO, "-c", "user.name=Sam Rivera", "-c", "user.email=sam@acme.example", "-c", "commit.gpgsign=false", ...a], { stdio: "ignore" });
     git("init", "-q", "-b", "main");
     git("add", ".");
     git("commit", "-qm", "Add checkout");

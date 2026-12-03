@@ -10,6 +10,7 @@
 // Windows itself, the current folder is never searched: it's usually a worktree the agent writes.
 import { execFile, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 /** Scripts run with this Node rather than through their shebang (which Windows ignores). */
@@ -71,7 +72,8 @@ export function resolveCommand(name, { env = process.env, platform = process.pla
   if (hasDir || path.isAbsolute(name)) return candidates(path.resolve(name)).find(isFile);
   for (const raw of (envValue(env, "PATH", platform) ?? "").split(";")) {
     const dir = raw.trim().replace(/^"(.*)"$/, "$1");
-    if (!dir) continue;
+    // A relative entry (".", "bin") means the current folder again: skip it.
+    if (!dir || !path.isAbsolute(dir)) continue;
     const hit = candidates(path.join(dir, name)).find(isFile);
     if (hit) return hit;
   }
@@ -133,15 +135,27 @@ export function cmdArg(arg) {
 }
 
 /**
+ * Where a Windows command that isn't installed "is": an absolute path that doesn't exist, so
+ * starting it fails with ENOENT. Never the bare name: Windows (and Node's spawn there) would look
+ * for it in the current folder first, which is usually a worktree the agent can write a git.exe into.
+ */
+export function notInstalled(bin) {
+  return path.join(path.parse(os.tmpdir()).root, "seamwell-not-installed", path.basename(bin));
+}
+
+/**
  * How to start `bin` with `args`: the program, its arguments, and whether those are already
- * quoted (`verbatim`, for cmd.exe). Falls back to `bin` as given when it can't be found, so
- * starting it fails the usual way (an ENOENT error).
+ * quoted (`verbatim`, for cmd.exe). On Windows the program is always an absolute path found on
+ * PATH (never in the current folder); when it can't be found, starting it fails with ENOENT.
  */
 export function toolCommand(bin, args = [], { env = process.env, platform = process.platform } = {}) {
   if (NODE_SCRIPT.test(bin)) return { command: process.execPath, args: [bin, ...args], verbatim: false };
   if (platform !== "win32") return { command: bin, args, verbatim: false };
   const file = resolveCommand(bin, { env, platform });
-  if (!file) return { command: bin, args, verbatim: false };
+  if (!file) {
+    const named = bin.includes("/") || bin.includes("\\") || path.isAbsolute(bin);
+    return { command: named ? path.resolve(bin) : notInstalled(bin), args, verbatim: false };
+  }
   if (NODE_SCRIPT.test(file)) return { command: process.execPath, args: [file, ...args], verbatim: false };
   if (BATCH.test(file)) {
     const script = shimTarget(file);
@@ -190,6 +204,22 @@ export function spawnToolSync(bin, args = [], opts = {}) {
 export function execTool(bin, args, opts, cb) {
   const c = toolCommand(bin, args, { env: childEnv(opts?.env ?? process.env) });
   return execFile(c.command, c.args, toolOptions(c, opts), cb);
+}
+
+const commandCache = new Map();
+
+/**
+ * The program to start for a command Seamwell runs itself (git): on Windows its absolute path,
+ * found on PATH once and remembered, so a git.exe in the current folder (a worktree) is never
+ * the one that runs. Elsewhere the name, as before. Throws on Windows when it isn't installed.
+ */
+export function commandPath(name, { env = process.env, platform = process.platform } = {}) {
+  if (platform !== "win32") return name;
+  const key = `${name}\0${envValue(env, "PATH", platform) ?? ""}\0${envValue(env, "PATHEXT", platform) ?? ""}`;
+  const hit = commandCache.get(key) ?? resolveCommand(name, { env, platform });
+  if (!hit) throw Object.assign(new Error(`${name} isn't installed, or isn't on the PATH.`), { code: "ENOENT" });
+  commandCache.set(key, hit);
+  return hit;
 }
 
 /** Whether a command is installed (found on PATH, or where its path points). */

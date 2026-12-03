@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { McpServer } from "./fix/mcp";
-import { SAFE_GIT, SAFE_GIT_ENV } from "./git-safe";
+import { SAFE_GIT, SAFE_GIT_ENV, checkGitLink, gitBin } from "./git-safe";
 import { PLUGINS } from "./plugins";
 import type { Thread } from "./types";
 
@@ -115,7 +115,8 @@ const EXCLUDES = ["/.claude/skills/seamwell-*/", "/.agents/skills/seamwell-*/"];
 
 /** Keeps Seamwell's skill files out of `git status`, diffs, checkpoints and pull requests. */
 function excludeFromGit(worktree: string) {
-  const common = execFileSync("git", [...SAFE_GIT, "rev-parse", "--git-common-dir"], { cwd: worktree, env: { ...process.env, ...SAFE_GIT_ENV }, encoding: "utf8", windowsHide: true }).trim();
+  checkGitLink(worktree);
+  const common = execFileSync(gitBin(), [...SAFE_GIT, "rev-parse", "--git-common-dir"], { cwd: worktree, env: { ...process.env, ...SAFE_GIT_ENV }, encoding: "utf8", windowsHide: true }).trim();
   const file = path.join(path.resolve(worktree, common), "info", "exclude");
   const have = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   const missing = EXCLUDES.filter((l) => !have.split(/\r?\n/).includes(l));

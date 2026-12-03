@@ -111,8 +111,9 @@ Either way the server stops every agent and setup command with everything they s
 
 Windows runs the same code, through `bin/platform.mjs` (typed in `lib/platform.ts`):
 
-- Agents installed with npm are `.cmd` files there. Seamwell finds commands on `PATH` with `PATHEXT` (never in the current folder) and runs npm's shims as `node <script>`, so no shell is involved. Other batch files go through `cmd.exe` with every argument escaped.
-- Git hooks are pointed at an empty folder in the data folder, not `/dev/null` (which Git for Windows reads as `C:\dev\null`).
+- Agents installed with npm are `.cmd` files there. Seamwell finds commands on `PATH` with `PATHEXT` and runs npm's shims as `node <script>`, so no shell is involved. Other batch files go through `cmd.exe` with every argument escaped.
+- Every program Seamwell starts, git and gh included, is started by its absolute path from `PATH`, never from the current folder (Windows would otherwise run a `git.exe` the agent put in the worktree first). Relative `PATH` entries are skipped, and the server sets `NoDefaultCurrentDirectoryInExePath=1` for the programs it starts.
+- Git's hooks path is `/dev/null` on macOS and Linux. On Windows git would read that as `C:\dev\null`, a folder anyone can create, so there it's `C:\Windows\System32\kernel32.dll\seamwell-no-hooks`: a path inside a protected system file, where no folder can exist.
 - `.seamwell/setup.ps1` runs with PowerShell if there is one; otherwise `.seamwell/setup.sh` runs with Git for Windows' `sh.exe`.
 - Tokens go to the Windows Credential Manager through PowerShell (no native module); the data folder is locked to your user with `icacls`.
 - `npm run …` scripts set their environment in `scripts/run.mjs`, since cmd.exe has no `VAR=x command`.

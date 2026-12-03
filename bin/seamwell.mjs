@@ -123,6 +123,8 @@ const env = {
   // Listen for the shutdown message below (lib/shutdown.ts).
   SEAMWELL_IPC: "1",
 };
+// Windows: nothing the server starts looks for programs in its current folder (often a worktree).
+if (process.platform === "win32") env.NoDefaultCurrentDirectoryInExePath = "1";
 if (demo) {
   env.SEAMWELL_DEMO = "1";
   // A scripted agent, so Fix with agent can be tried end to end without spending anything.

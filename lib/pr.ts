@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { binPath } from "./agents";
 import { LABEL, fence } from "./fix/context";
-import { SAFE_GIT, SAFE_GIT_ENV, checkGitLink } from "./git-safe";
+import { SAFE_GIT, SAFE_GIT_ENV, checkGitLink, gitBin } from "./git-safe";
 import { git, snapshotWorktree } from "./git";
 import { killTree, spawnTool } from "./platform";
 import type { CheckState, CiCheck, CiStatus, MergeMethod, PullRequest, Thread, ThreadEvent } from "./types";
@@ -279,7 +279,7 @@ export async function publish(t: Thread, input: { title: string; body: string },
 
   // From the repo itself, never the worktree, and with no hooks: the worktree's files are the agent's.
   checkGitLink(t.repoPath);
-  const push = await exec("git", [...SAFE_GIT, "push", "--no-verify", "-u", "origin", `${t.branch}:refs/heads/${t.branch}`], {
+  const push = await exec(gitBin(), [...SAFE_GIT, "push", "--no-verify", "-u", "origin", `${t.branch}:refs/heads/${t.branch}`], {
     cwd: t.repoPath,
     // Never wait on a password prompt nobody can see.
     env: { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" },

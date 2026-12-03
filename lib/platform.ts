@@ -15,6 +15,12 @@ type Opts = { env?: NodeJS.ProcessEnv | Record<string, string | undefined>; plat
 /** The file a command would run, or undefined when it isn't installed. */
 export const resolveCommand: (name: string, opts?: Opts) => string | undefined = impl.resolveCommand;
 
+/** A command Seamwell runs itself (git), as an absolute path on Windows (PATH only, never the current folder). */
+export const commandPath: (name: string, opts?: Opts) => string = impl.commandPath;
+
+/** The absolute, nonexistent path a missing Windows command is started as (fails with ENOENT). */
+export const notInstalled: (bin: string) => string = impl.notInstalled;
+
 /** Whether a command is installed. */
 export const hasCommand: (name: string, opts?: Opts) => boolean = impl.hasCommand;
 

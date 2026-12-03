@@ -8,7 +8,7 @@ import { binPath, unwrapShell } from "./agents";
 import { approvalKey, programOf } from "./approvals";
 import { inRepoChecker } from "./triage/index";
 import { cleanPastedPath } from "./paths";
-import { cmdArg, envValue, killTree, relPath, resolveCommand, shimTarget, spawnTool, stripCwd, toolCommand } from "./platform";
+import { cmdArg, commandPath, envValue, killTree, notInstalled, relPath, resolveCommand, shimTarget, spawnTool, stripCwd, toolCommand } from "./platform";
 import { npxServer } from "./plugins-server";
 
 const win = { platform: "win32" as const };
@@ -86,6 +86,38 @@ test("on Windows, bare names are found on PATH with PATHEXT, in PATH order, neve
   }
 });
 
+test("on Windows, a git.exe or gh.exe planted in the current folder (a worktree) is never what runs", () => {
+  const worktree = bin({ "git.exe": "", "git.com": "", "gh.exe": "", "gh.cmd": "@echo planted" });
+  const real = bin({ "git.exe": "", "gh.exe": "" });
+  const inside = (p: string) => p.toLowerCase().startsWith(worktree.toLowerCase() + path.sep);
+  const cwd = process.cwd();
+  process.chdir(worktree);
+  try {
+    for (const name of ["git", "gh"]) {
+      // Installed: the PATH copy, as an absolute path.
+      const env = { PATH: real };
+      assert.equal(resolveCommand(name, { env, ...win }), path.join(real, `${name}.exe`));
+      assert.equal(commandPath(name, { env, ...win }), path.join(real, `${name}.exe`));
+      assert.equal(toolCommand(name, ["status"], { env, ...win }).command, path.join(real, `${name}.exe`));
+      // Not installed: nothing from the current folder, even with "." or an empty entry on PATH.
+      for (const p of ["", ".", `.;${os.tmpdir()}`, ";;"]) {
+        const none = { PATH: p };
+        const found = resolveCommand(name, { env: none, ...win });
+        assert.ok(!found || !inside(path.resolve(found)), `${name} with PATH=${p}: ${found}`);
+        const c = toolCommand(name, ["status"], { env: none, ...win });
+        assert.ok(path.isAbsolute(c.command) && !inside(c.command), `${name} with PATH=${p}: ${c.command}`);
+        assert.throws(() => commandPath(name, { env: { PATH: p, Z: p }, ...win }), /isn't installed/);
+      }
+    }
+    assert.equal(toolCommand("git", [], { env: { PATH: "" }, ...win }).command, notInstalled("git"));
+    assert.equal(fs.existsSync(notInstalled("git")), false, "starting it fails with ENOENT");
+  } finally {
+    process.chdir(cwd);
+  }
+  // Elsewhere nothing changes: the name goes to spawn as before.
+  assert.equal(commandPath("git", { platform: "linux" }), "git");
+});
+
 test("npm's .cmd shims run as `node <script>`, so no shell is involved", () => {
   const dir = bin({
     "claude.cmd": CMD_SHIM,
@@ -115,7 +147,7 @@ test("other batch files go through cmd.exe with every argument escaped", () => {
 test("Node scripts run with this Node on every OS; elsewhere other programs start as named", () => {
   assert.deepEqual(toolCommand("/x/fake-claude.js", ["--version"]), { command: process.execPath, args: ["/x/fake-claude.js", "--version"], verbatim: false });
   assert.deepEqual(toolCommand("claude", ["-p"], { platform: "darwin" }), { command: "claude", args: ["-p"], verbatim: false });
-  assert.deepEqual(toolCommand("missing-tool", ["x"], { env: { PATH: "" }, ...win }), { command: "missing-tool", args: ["x"], verbatim: false }, "unknown: left to fail with ENOENT");
+  assert.deepEqual(toolCommand("missing-tool", ["x"], { env: { PATH: "" }, ...win }), { command: notInstalled("missing-tool"), args: ["x"], verbatim: false }, "unknown: fails with ENOENT");
 });
 
 test("on macOS and Linux, commands are found on PATH only when executable", { skip: process.platform === "win32" && "POSIX paths" }, () => {

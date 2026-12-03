@@ -2,14 +2,14 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 import { sameTree, snapshotState } from "./checkpoints";
-import { SAFE_GIT, checkGitLink } from "./git-safe";
+import { SAFE_GIT, checkGitLink, gitBin } from "./git-safe";
 import type { DiffFile } from "./types";
 
 const run = promisify(execFile);
 
 export async function git(cwd: string, args: string[]): Promise<string> {
   checkGitLink(cwd);
-  const { stdout } = await run("git", [...SAFE_GIT, ...args], { cwd, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  const { stdout } = await run(gitBin(), [...SAFE_GIT, ...args], { cwd, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   return stdout;
 }
 
