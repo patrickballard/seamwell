@@ -9,6 +9,9 @@ export async function register() {
       const port = process.env.PORT ?? "3100";
       console.log(`\n  Open Seamwell: http://127.0.0.1:${port}/api/session?t=${token}\n`);
     }
+    // The launcher and the desktop app stop the server over IPC (Windows has no signals to send).
+    const { listenForShutdown } = await import("./lib/shutdown");
+    listenForShutdown();
     const { startNotifier } = await import("./lib/notify/service");
     startNotifier();
   }

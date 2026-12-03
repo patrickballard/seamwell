@@ -11,7 +11,7 @@ import path from "node:path";
 
 // `npm run dev:fake` listens on 3101, so the smoke test can never reach your real app on 3100.
 const BASE = process.env.SMOKE_URL ?? "http://127.0.0.1:3101";
-// dev:fake's launch token (package.json); the API answers nothing without it.
+// dev:fake's launch token (scripts/run.mjs); the API answers nothing without it.
 const TOKEN = process.env.SEAMWELL_LAUNCH_TOKEN ?? "dev-fake-token";
 let failed = 0;
 const ok = (cond, name, extra = "") => {

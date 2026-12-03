@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // `npx seamwell`: checks what Seamwell needs, starts the packaged server on a free local port,
 // and opens it in the browser.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { hasCommand, killTree } from "./platform.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"), "utf8"));
@@ -26,7 +27,7 @@ Options
   -v, --version  Print the version.
   -h, --help     Show this help.
 
-Seamwell only listens on 127.0.0.1. Your data lives in ~/.seamwell.`;
+Seamwell only listens on 127.0.0.1. Your data lives in ${path.join("~", ".seamwell")}.`;
 
 // ---- arguments ----
 const args = process.argv.slice(2);
@@ -63,8 +64,9 @@ const [major, minor] = process.versions.node.split(".").map(Number);
 if (major < 20 || (major === 20 && minor < 9)) fail(`Seamwell needs Node.js 20.9 or newer. You have ${process.versions.node}.`);
 if (!fs.existsSync(path.join(app, "server.js"))) fail("This copy of Seamwell is incomplete (dist/app is missing). Reinstall it with npx seamwell@latest.");
 
-const has = (cmd) => !spawnSync(cmd, ["--version"], { stdio: "ignore" }).error;
-if (!has("git")) fail("Seamwell needs git. Install it from https://git-scm.com and try again.");
+// Found on PATH (with PATHEXT on Windows, where npm-installed agents are .cmd files).
+const has = (cmd) => hasCommand(cmd);
+if (!has("git")) fail(`Seamwell needs git. Install it from https://git-scm.com${process.platform === "win32" ? " (Git for Windows)" : ""} and try again.`);
 const agents = [
   ["claude", "Claude Code"],
   ["codex", "Codex"],
@@ -99,7 +101,7 @@ function openBrowser(url) {
   const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
   const cmdArgs = process.platform === "win32" ? ["/c", "start", "", url] : [url];
   try {
-    spawn(cmd, cmdArgs, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+    spawn(cmd, cmdArgs, { stdio: "ignore", detached: true, windowsHide: true }).on("error", () => {}).unref();
   } catch {}
 }
 
@@ -118,6 +120,8 @@ const env = {
   NEXT_TELEMETRY_DISABLED: "1",
   // Bundled dependencies ship as _modules (npm won't publish node_modules); see scripts/package.mjs.
   NODE_PATH: path.join(app, "_modules"),
+  // Listen for the shutdown message below (lib/shutdown.ts).
+  SEAMWELL_IPC: "1",
 };
 if (demo) {
   env.SEAMWELL_DEMO = "1";
@@ -135,7 +139,8 @@ if (!agents.length && !demo) {
 }
 console.log("  Starting…");
 
-const child = spawn(process.execPath, [path.join(app, "server.js")], { cwd: app, env, stdio: ["ignore", "pipe", "pipe"] });
+// An IPC channel, so stopping asks the server to stop its agents first (Windows has no signals to forward).
+const child = spawn(process.execPath, [path.join(app, "server.js")], { cwd: app, env, stdio: ["ignore", "pipe", "pipe", "ipc"], windowsHide: true });
 let log = "";
 child.stdout.on("data", (d) => (log = (log + d).slice(-4000)));
 child.stderr.on("data", (d) => {
@@ -148,12 +153,23 @@ let stopping = false;
 const stop = () => {
   if (stopping) return;
   stopping = true;
-  child.kill("SIGTERM");
-  // Backstop: if the server hasn't exited in 5 seconds, force it.
-  setTimeout(() => child.exitCode === null && child.signalCode === null && child.kill("SIGKILL"), 5000).unref();
+  // The server stops its agents, then exits (lib/shutdown.ts). Without the channel, a signal does the same elsewhere.
+  try {
+    if (child.connected) child.send({ type: "seamwell:shutdown" });
+    else killTree(child);
+  } catch {
+    killTree(child);
+  }
+  // Backstop: if the server hasn't exited in 5 seconds, force it (and anything it started).
+  setTimeout(() => killTree(child, "SIGKILL"), 5000).unref();
 };
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
+if (process.platform === "win32") {
+  // Ctrl+Break, and closing the console window.
+  process.on("SIGBREAK", stop);
+  process.on("SIGHUP", stop);
+}
 child.on("exit", (code, signal) => {
   if (stopping) {
     console.log("  Stopped.");
@@ -169,7 +185,7 @@ child.on("exit", (code, signal) => {
 const deadline = Date.now() + 60_000;
 while (!ready) {
   if (Date.now() > deadline) {
-    child.kill("SIGTERM");
+    killTree(child);
     fail(`Seamwell didn't start within 60 seconds. Its output:\n\n${log}`);
   }
   try {

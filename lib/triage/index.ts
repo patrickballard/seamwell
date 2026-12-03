@@ -91,13 +91,14 @@ export function repoFor(threads: Thread[], demoRepo?: string): string | undefine
   return [...threads].sort((a, b) => b.createdAt - a.createdAt).find((t) => t.repoPath && fs.existsSync(t.repoPath))?.repoPath;
 }
 
-/** Checks a stack-trace path against the repo, trying shorter suffixes for absolute build paths. */
+/** Checks a stack-trace path against the repo, trying shorter suffixes for absolute build paths (Windows ones too). */
 export function inRepoChecker(repo: string | undefined): ((file: string) => boolean | undefined) | undefined {
   if (!repo) return undefined;
   const cache = new Map<string, boolean>();
   return (file) => {
     if (cache.has(file)) return cache.get(file);
-    const parts = file.split("/").filter((p) => p && p !== "..");
+    // Either slash: stack traces from Windows servers use backslashes. Drive letters (C:) and URL schemes (webpack:, app:) aren't folders.
+    const parts = file.split(/[\\/]/).filter((p) => p && p !== ".." && p !== "." && !/^[a-z][\w+.-]*:$/i.test(p));
     let found = false;
     for (let k = 0; k < Math.min(parts.length, 4) && !found; k++) {
       const rel = parts.slice(k).join("/");

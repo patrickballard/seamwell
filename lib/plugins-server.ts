@@ -6,6 +6,20 @@ import { SAFE_GIT, SAFE_GIT_ENV } from "./git-safe";
 import { PLUGINS } from "./plugins";
 import type { Thread } from "./types";
 
+/** What a Windows program needs to find its home, temp and app-data folders (npx caches in %LOCALAPPDATA%). */
+const WINDOWS_BASE_ENV = ["APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "SystemRoot", "SystemDrive", "TEMP", "TMP", "ComSpec", "PATHEXT", "ProgramFiles", "USERNAME"];
+
+/**
+ * A local MCP server started with npx. On Windows npx is a batch file, which the agents start
+ * without a shell, so it runs as `cmd /c npx …`, with the basic Windows environment it needs.
+ */
+export function npxServer(args: string[], env: Record<string, string>, platform: NodeJS.Platform = process.platform): McpServer {
+  if (platform !== "win32") return { type: "stdio", command: "npx", args, env };
+  const base: Record<string, string> = {};
+  for (const k of WINDOWS_BASE_ENV) if (process.env[k]) base[k] = process.env[k]!;
+  return { type: "stdio", command: "cmd", args: ["/d", "/c", "npx", ...args], env: { ...base, ...env } };
+}
+
 /** The tool server for each built-in MCP plugin. npx servers are pinned to an exact version. */
 export function pluginServer(id: string): McpServer | null {
   const env = { PATH: process.env.PATH ?? "" };
@@ -13,9 +27,9 @@ export function pluginServer(id: string): McpServer | null {
     case "context7":
       return { type: "http", url: "https://mcp.context7.com/mcp" };
     case "playwright":
-      return { type: "stdio", command: "npx", args: ["-y", "@playwright/mcp@0.0.86", "--headless", "--isolated"], env };
+      return npxServer(["-y", "@playwright/mcp@0.0.86", "--headless", "--isolated"], env);
     case "next-devtools":
-      return { type: "stdio", command: "npx", args: ["-y", "next-devtools-mcp@0.4.2"], env };
+      return npxServer(["-y", "next-devtools-mcp@0.4.2"], env);
     default:
       return null;
   }
@@ -101,10 +115,10 @@ const EXCLUDES = ["/.claude/skills/seamwell-*/", "/.agents/skills/seamwell-*/"];
 
 /** Keeps Seamwell's skill files out of `git status`, diffs, checkpoints and pull requests. */
 function excludeFromGit(worktree: string) {
-  const common = execFileSync("git", [...SAFE_GIT, "rev-parse", "--git-common-dir"], { cwd: worktree, env: { ...process.env, ...SAFE_GIT_ENV }, encoding: "utf8" }).trim();
+  const common = execFileSync("git", [...SAFE_GIT, "rev-parse", "--git-common-dir"], { cwd: worktree, env: { ...process.env, ...SAFE_GIT_ENV }, encoding: "utf8", windowsHide: true }).trim();
   const file = path.join(path.resolve(worktree, common), "info", "exclude");
   const have = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-  const missing = EXCLUDES.filter((l) => !have.split("\n").includes(l));
+  const missing = EXCLUDES.filter((l) => !have.split(/\r?\n/).includes(l));
   if (!missing.length) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, `${have && !have.endsWith("\n") ? "\n" : ""}# Seamwell's agent skills\n${missing.join("\n")}\n`);

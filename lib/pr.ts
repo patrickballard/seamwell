@@ -1,9 +1,9 @@
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { binPath } from "./agents";
 import { LABEL, fence } from "./fix/context";
 import { SAFE_GIT, SAFE_GIT_ENV, checkGitLink } from "./git-safe";
 import { git, snapshotWorktree } from "./git";
+import { killTree, spawnTool } from "./platform";
 import type { CheckState, CiCheck, CiStatus, MergeMethod, PullRequest, Thread, ThreadEvent } from "./types";
 
 /**
@@ -53,12 +53,12 @@ export function exec(
     let stderr = "";
     let child;
     try {
-      child = spawn(bin, args, { cwd: opts.cwd, env: { ...process.env, ...SAFE_GIT_ENV, ...opts.env }, stdio: ["pipe", "pipe", "pipe"] });
+      child = spawnTool(bin, args, { cwd: opts.cwd, env: { ...process.env, ...SAFE_GIT_ENV, ...opts.env }, stdio: ["pipe", "pipe", "pipe"] });
     } catch (e) {
       resolve({ code: 127, stdout, stderr: e instanceof Error ? e.message : String(e) });
       return;
     }
-    const timer = setTimeout(() => child.kill("SIGTERM"), opts.timeoutMs ?? 120_000);
+    const timer = setTimeout(() => killTree(child), opts.timeoutMs ?? 120_000);
     // Keep the tail: CI logs can be huge and the end is what matters.
     child.stdout.on("data", (d: Buffer) => (stdout = (stdout + d.toString()).slice(-MAX_OUT)));
     child.stderr.on("data", (d: Buffer) => (stderr = (stderr + d.toString()).slice(-MAX_OUT)));
@@ -453,7 +453,7 @@ const LOG_CHARS = 6000;
 async function logTail(runId: string, repo: string, cwd: string, run: Gh): Promise<string> {
   const r = await run(["run", "view", runId, "--repo", repo, "--log-failed"], { cwd });
   if (r.code !== 0) return `Couldn't fetch this log: ${tail(r.stderr, 300) || `exit code ${r.code}`}`;
-  const lines = r.stdout.replace(ANSI, "").split("\n").filter((l) => l.trim());
+  const lines = r.stdout.replace(ANSI, "").split(/\r?\n/).filter((l) => l.trim());
   const out = lines.slice(-LOG_LINES).join("\n");
   return out.length > LOG_CHARS ? `…${out.slice(-LOG_CHARS)}` : out || "The log was empty.";
 }

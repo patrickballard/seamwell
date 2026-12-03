@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AGENTS, agentLabel, caps } from "@/lib/agent-info";
+import { AGENTS, agentLabel, caps, installFor } from "@/lib/agent-info";
+import { cleanPastedPath, examplePath, onWindows } from "@/lib/paths";
 import type { AgentId, AgentInfo, PermissionMode, ThreadView } from "@/lib/types";
 import { AttachButton, AttachmentTray, dropTarget, useAttachments } from "./Attachments";
 import { PlanNextChoice, RunOptions, useRunOptions } from "./RunOptions";
@@ -17,6 +18,18 @@ export function requestNotifications() {
   } catch {}
 }
 
+/** Whether the browser runs on Windows. Set after mounting, so server and browser render the same first. */
+export function useOnWindows(): boolean {
+  const [windows, setWindows] = useState(false);
+  useEffect(() => setWindows(onWindows()), []);
+  return windows;
+}
+
+/** An example path in this OS's style, for the repository field. */
+export function useRepoPlaceholder(): string {
+  return examplePath(useOnWindows());
+}
+
 export function useLastRepo(fallback?: string): [string, (v: string) => void, () => void] {
   const [repo, setRepo] = useState("");
   // Load once. The parent re-renders on every poll, so this must not depend on props.
@@ -30,10 +43,12 @@ export function useLastRepo(fallback?: string): [string, (v: string) => void, ()
   }, []);
   const remember = () => {
     try {
-      localStorage.setItem(REPO_KEY, repo);
+      localStorage.setItem(REPO_KEY, cleanPastedPath(repo));
     } catch {}
   };
-  return [repo, setRepo, remember];
+  // A pasted path loses the quotes Windows' "Copy as path" adds.
+  const set = (v: string) => setRepo(/^\s*["']/.test(v) && /["']\s*$/.test(v) ? cleanPastedPath(v) : v);
+  return [repo, set, remember];
 }
 
 const SETUP_KEY = "seamwell.prepareWorktree";
@@ -85,6 +100,7 @@ export default function NewThread({
   subtitle?: string;
 }) {
   const [repoPath, setRepoPath, rememberRepo] = useLastRepo();
+  const repoPlaceholder = useRepoPlaceholder();
   const [agent, setAgent] = useState<AgentId>(agents.find((a) => a.installed)?.id ?? "claude");
   const [permission, setPermission] = useState<PermissionMode>("ask");
   const [planNext, setPlanNext] = useState<PermissionMode>("ask");
@@ -162,7 +178,7 @@ export default function NewThread({
 
       <div className="field">
         <label htmlFor="repo">Repository</label>
-        <input id="repo" type="text" className="mono" placeholder="/Users/you/code/my-app" value={repoPath} onChange={(e) => setRepoPath(e.target.value)} required />
+        <input id="repo" type="text" className="mono" placeholder={repoPlaceholder} value={repoPath} onChange={(e) => setRepoPath(e.target.value)} required />
       </div>
 
       <AgentChoices agents={agents} value={agent} onChange={setAgent} name="agent" />
@@ -203,6 +219,7 @@ export function AgentChoices({
 }) {
   const installed = agents.filter((a) => a.installed);
   const missing = agents.filter((a) => !a.installed);
+  const windows = useOnWindows();
   return (
     <fieldset className="field">
       <legend className="field-label">Agent</legend>
@@ -224,8 +241,8 @@ export function AgentChoices({
             {missing.map((a) => (
               <li key={a.id}>
                 <b>{a.label}</b> <small>{AGENTS[a.id].vendor}</small>
-                <code>{AGENTS[a.id].install}</code>
-                {AGENTS[a.id].note && <small className="agent-note">{AGENTS[a.id].note}</small>}
+                <code>{installFor(a.id, windows).install}</code>
+                {installFor(a.id, windows).note && <small className="agent-note">{installFor(a.id, windows).note}</small>}
               </li>
             ))}
           </ul>

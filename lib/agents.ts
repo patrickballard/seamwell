@@ -1,17 +1,17 @@
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { promisify } from "node:util";
 import { AGENTS, type AgentCaps, caps } from "./agent-info";
 import type { AgentId, AgentInfo, NewEvent, PermissionMode } from "./types";
+import { execToolAsync, relPath } from "./platform";
 import { claudeModel, claudeTokens, codexTokens } from "./usage";
 
-const run = promisify(execFile);
-
-/** Bare names are looked up on PATH; relative paths are resolved from where the server started, not the worktree. */
-export function binPath(envVar: string | undefined, fallback: string) {
+/**
+ * Bare names are looked up on PATH (lib/platform.ts); relative paths are resolved from where the
+ * server started, not the worktree. Windows paths may use either slash.
+ */
+export function binPath(envVar: string | undefined, fallback: string, platform: NodeJS.Platform = process.platform) {
   if (!envVar) return fallback;
-  return envVar.includes("/") ? path.resolve(envVar) : envVar;
+  return envVar.includes("/") || (platform === "win32" && envVar.includes("\\")) ? path.resolve(envVar) : envVar;
 }
 
 export interface TurnOptions {
@@ -194,16 +194,27 @@ const claude: AgentAdapter = {
  * resume, the tokens it reports are the session's totals.
  */
 /**
- * Codex runs every command through a login shell (`/bin/zsh -lc "npm test"`). Shows the command
- * itself, with the shell's quoting undone; anything else is left as it is.
+ * Codex runs every command through a shell: a login shell on macOS and Linux (`/bin/zsh -lc "npm test"`),
+ * PowerShell on Windows (`powershell.exe -Command "npm test"`). Shows the command itself, with the
+ * shell's quoting undone; anything else is left as it is.
  */
 export function unwrapShell(command: unknown): string {
-  if (Array.isArray(command)) command = command.join(" ");
+  if (Array.isArray(command)) {
+    // [shell, ...flags, "-c" | "-lc" | "-Command", script]: the script is the last item.
+    const [shell, ...rest] = command.map(String);
+    const flag = rest.length >= 2 ? rest[rest.length - 2] : "";
+    if (SHELL_NAME.test(shell ?? "") && /^(?:-l?c|-Command|\/c)$/i.test(flag)) return rest[rest.length - 1];
+    command = command.join(" ");
+  }
   if (typeof command !== "string") return "";
   const m = /^(?:\S*\/)?(?:ba|z)?sh -l?c (["'])([\s\S]*)\1$/.exec(command.trim());
-  if (!m) return command;
-  return m[1] === "'" ? m[2].replace(/'\\''/g, "'") : m[2].replace(/\\(["\\$`])/g, "$1");
+  if (m) return m[1] === "'" ? m[2].replace(/'\\''/g, "'") : m[2].replace(/\\(["\\$`])/g, "$1");
+  const ps = /^(?:"[^"]*[\\/])?(?:\S*[\\/])?(?:powershell|pwsh)(?:\.exe)?"?(?:\s+-(?!Command\b)\w+)*\s+-Command\s+(["'])([\s\S]*)\1$/i.exec(command.trim());
+  if (ps) return ps[1] === "'" ? ps[2].replace(/''/g, "'") : ps[2].replace(/\\"/g, '"');
+  return command;
 }
+
+const SHELL_NAME = /(?:^|[\\/])(?:ba|z)?sh$|(?:^|[\\/])(?:powershell|pwsh|cmd)(?:\.exe)?$/i;
 
 const codex: AgentAdapter = {
   id: "codex",
@@ -235,7 +246,7 @@ const codex: AgentAdapter = {
       return;
     }
     const item = m.item ?? {};
-    const rel = (p: string) => (cwd && typeof p === "string" && p.startsWith(`${cwd}/`) ? p.slice(cwd.length + 1) : p);
+    const rel = (p: string) => relPath(cwd, p);
     switch (m.type) {
       case "thread.started":
         if (m.thread_id) setSession(m.thread_id);
@@ -335,8 +346,8 @@ export async function detectAgents(): Promise<AgentInfo[]> {
   return Promise.all(
     Object.values(ADAPTERS).map(async (a) => {
       try {
-        const { stdout } = await run(a.bin, ["--version"], { timeout: 5000 });
-        return { id: a.id, label: a.label, installed: true, version: stdout.trim().split("\n")[0] };
+        const { stdout } = await execToolAsync(a.bin, ["--version"], { timeout: 5000 });
+        return { id: a.id, label: a.label, installed: true, version: stdout.trim().split(/\r?\n/)[0] };
       } catch {
         return { id: a.id, label: a.label, installed: false };
       }

@@ -30,6 +30,7 @@ function g(cwd: string, args: string[], opts: { env?: Record<string, string>; in
     maxBuffer: 64 * 1024 * 1024,
     stdio: ["pipe", "pipe", "pipe"],
     timeout: 120_000,
+    windowsHide: true,
   }).toString();
 }
 
@@ -46,7 +47,7 @@ function withTempIndex<T>(worktree: string, copyReal: boolean, fn: (env: Record<
     }
     return fn({ GIT_INDEX_FILE: index });
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
@@ -104,7 +105,7 @@ export function restoreFiles(worktree: string, current: string, target: string):
   for (const file of remove) {
     const abs = path.resolve(root, file);
     if (!abs.startsWith(root + path.sep)) continue;
-    fs.rmSync(abs, { force: true });
+    fs.rmSync(abs, { force: true, maxRetries: 5 });
     // Tidy folders this left empty. rmdir refuses non-empty ones, so ignored files keep their folder.
     for (let dir = path.dirname(abs); dir !== root && dir.startsWith(root + path.sep); dir = path.dirname(dir)) {
       try {

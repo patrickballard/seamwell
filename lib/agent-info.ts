@@ -31,6 +31,10 @@ export interface AgentMeta {
   transport: "headless" | "acp";
   /** What to run to install it, shown when it's missing. */
   install: string;
+  /** The same in Windows PowerShell, when it differs (a `curl … | bash` installer won't run there). */
+  installWindows?: string;
+  /** Extra to know on Windows, shown with the install line there. */
+  noteWindows?: string;
   /** What to run to sign in, shown when the agent says it needs a login. */
   login: string;
   /** Placeholder for the model field. */
@@ -49,6 +53,8 @@ export const AGENTS: Record<AgentId, AgentMeta> = {
     transport: "headless",
     caps: { approvals: true, plan: true, steer: true, images: true, cost: true, mcp: true, forkSession: true },
     install: "npm install -g @anthropic-ai/claude-code",
+    installWindows: "irm https://claude.ai/install.ps1 | iex",
+    noteWindows: "On Windows, Claude Code needs Git for Windows (git-scm.com) for its shell.",
     login: "claude",
     modelHint: "claude-opus-5-5",
   },
@@ -70,6 +76,7 @@ export const AGENTS: Record<AgentId, AgentMeta> = {
     transport: "acp",
     caps: ACP,
     install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    installWindows: "See antigravity.google/cli for the Windows installer",
     // Google moved personal Gemini subscriptions (free, AI Pro, Ultra) here from Gemini CLI in June 2026.
     login: "agy",
     modelHint: "Model id, as the agent names it",
@@ -103,6 +110,7 @@ export const AGENTS: Record<AgentId, AgentMeta> = {
     transport: "acp",
     caps: { ...ACP, images: false },
     install: "curl https://cursor.com/install -fsS | bash",
+    installWindows: "See cursor.com/cli for the Windows installer",
     login: "cursor-agent login",
     modelHint: "Model id, as the agent names it",
   },
@@ -123,6 +131,14 @@ export const AGENT_IDS = Object.keys(AGENTS) as AgentId[];
 
 export function caps(agent: AgentId): AgentCaps {
   return AGENTS[agent]?.caps ?? AGENTS.claude.caps;
+}
+
+/** The install line (and any note) for this OS. `windows` comes from the browser (lib/paths.ts onWindows). */
+export function installFor(agent: AgentId, windows: boolean): { install: string; note?: string } {
+  const a = AGENTS[agent];
+  if (!windows) return { install: a.install, note: a.note };
+  const note = [a.note, a.noteWindows].filter(Boolean).join(" ") || undefined;
+  return { install: a.installWindows ?? a.install, note };
 }
 
 export function agentLabel(agent: AgentId): string {

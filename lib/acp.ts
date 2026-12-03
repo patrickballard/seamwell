@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import readline from "node:readline";
 import type { McpServer } from "./fix/mcp";
+import { relPath, stripCwd } from "./platform";
 import type { NewEvent, PermissionMode } from "./types";
 import type { Tokens } from "./usage";
 
@@ -71,7 +72,7 @@ export function toolOf(call: any, cwd?: string): PermissionAsk {
   const title: string | undefined = typeof call?.title === "string" ? call.title : undefined;
   const abs = firstPath(call?.locations) ?? raw?.path ?? raw?.file_path ?? raw?.filePath;
   // Paths inside the worktree are shown relative to it.
-  const path = cwd && typeof abs === "string" && abs.startsWith(`${cwd}/`) ? abs.slice(cwd.length + 1) : abs;
+  const path = relPath(cwd, abs);
   switch (kind) {
     case "execute":
       return { tool: "Bash", kind, input: { command: commandOf(raw, title) ?? "", ...(title ? { description: title } : {}) } };
@@ -200,7 +201,7 @@ export class UpdateMapper {
     }
     this.calls.set(id, { done: true });
     const out = toolOutput(u);
-    this.emit({ kind: "tool_result", callId: id, output: this.cwd ? out.split(`${this.cwd}/`).join("") : out, isError: u.status === "failed" });
+    this.emit({ kind: "tool_result", callId: id, output: stripCwd(out, this.cwd), isError: u.status === "failed" });
   }
 }
 

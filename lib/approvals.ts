@@ -4,7 +4,8 @@ import { bus, record, update, view } from "./runtime";
 import { getThread } from "./store";
 
 // Anything that can chain, substitute or redirect: `cat x; rm -rf y` must never count as "cat".
-const SHELL_META = /[;&|`$<>(){}\n\\]/;
+// `%` and `^` are cmd.exe's variable expansion and escape character.
+const SHELL_META = /[;&|`$<>(){}\n\r\\%^]/;
 
 /**
  * Programs that run code the repo defines: scripts in package.json, Makefiles, test files, git
@@ -15,7 +16,22 @@ const RUNS_REPO_CODE = new Set([
   "python", "python3", "pip", "pip3", "uv", "uvx", "poetry", "pytest", "ruby", "bundle", "rake",
   "go", "cargo", "make", "cmake", "gradle", "gradlew", "./gradlew", "mvn", "dotnet", "php", "composer",
   "sh", "bash", "zsh", "env", "xargs", "git", "jest", "vitest", "mocha", "playwright", "turbo", "nx",
+  // Windows: its shells and script hosts.
+  "cmd", "powershell", "pwsh", "wsl", "start", "call", "cscript", "wscript", "mshta", "rundll32", "msiexec",
 ]);
+
+/**
+ * The program a command line starts, as RUNS_REPO_CODE names it: lowercase on Windows-style names,
+ * without `.exe`/`.cmd`/`.bat`/`.ps1` (`NPM.CMD` and `node.exe` are npm and node).
+ */
+export function programOf(cmd: string): string {
+  const first = cmd.trim().split(/\s+/)[0] ?? "";
+  const bare = first.replace(/^["']|["']$/g, "");
+  return /\.(?:exe|cmd|bat|com|ps1)$/i.test(bare) ? bare.replace(/\.(?:exe|cmd|bat|com|ps1)$/i, "").toLowerCase() : bare;
+}
+
+/** Batch files and PowerShell scripts run whatever they contain, like `./script.sh` does. */
+const SCRIPT_FILE = /\.(?:cmd|bat|ps1|psm1|vbs|js|wsf)$/i;
 
 /**
  * What "always allow for this thread" remembers. A simple command is remembered by its program
@@ -25,8 +41,18 @@ const RUNS_REPO_CODE = new Set([
 export function approvalKey(tool: string, input: unknown): string {
   if (tool === "Bash" && input && typeof input === "object" && "command" in input) {
     const cmd = String((input as { command: unknown }).command).trim();
-    const program = cmd.split(/\s+/)[0] ?? "";
-    if (SHELL_META.test(cmd) || RUNS_REPO_CODE.has(program) || program.includes("/")) return `Bash(exact):${cmd}`;
+    const raw = cmd.split(/\s+/)[0] ?? "";
+    const program = programOf(cmd);
+    if (
+      SHELL_META.test(cmd) ||
+      RUNS_REPO_CODE.has(program) ||
+      RUNS_REPO_CODE.has(program.toLowerCase()) ||
+      raw.includes("/") ||
+      SCRIPT_FILE.test(raw) ||
+      /["']/.test(raw)
+    ) {
+      return `Bash(exact):${cmd}`;
+    }
     return `Bash:${program}`;
   }
   return tool;

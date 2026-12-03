@@ -3,7 +3,7 @@ import path from "node:path";
 import { usesApprovals } from "../agents";
 import type { ServiceId } from "../board/types";
 import { DATA_DIR } from "../store";
-import { pluginServers } from "../plugins-server";
+import { npxServer, pluginServers } from "../plugins-server";
 import type { Thread } from "../types";
 
 /** Claude Code's MCP config format (`--mcp-config`). */
@@ -51,25 +51,15 @@ export function serviceServer(id: ServiceId, cfg: Record<string, string>): McpSe
       };
     case "sentry": {
       const host = new URL(cfg.host || "https://sentry.io").host;
-      return {
-        type: "stdio",
-        command: "npx",
-        args: ["-y", "@sentry/mcp-server@0.51.0"],
-        // Newer releases read SENTRY_AUTH_TOKEN; older ones SENTRY_ACCESS_TOKEN.
-        env: { SENTRY_AUTH_TOKEN: cfg.token, SENTRY_ACCESS_TOKEN: cfg.token, SENTRY_HOST: host, PATH: process.env.PATH ?? "" },
-      };
+      // Newer releases read SENTRY_AUTH_TOKEN; older ones SENTRY_ACCESS_TOKEN.
+      return npxServer(["-y", "@sentry/mcp-server@0.51.0"], { SENTRY_AUTH_TOKEN: cfg.token, SENTRY_ACCESS_TOKEN: cfg.token, SENTRY_HOST: host, PATH: process.env.PATH ?? "" });
     }
     case "stripe":
       // The agent gets every tool the key allows, so only a restricted key (read-only, if made as the
       // setup says) is ever mounted: never a secret key, which could refund or cancel.
       if (!/^rk_(live|test)_/.test(cfg.key ?? "")) return null;
       // Stripe's hosted server stops taking plain restricted keys in December 2026, so run the local one.
-      return {
-        type: "stdio",
-        command: "npx",
-        args: ["-y", "@stripe/mcp@0.3.4", "--tools=all"],
-        env: { STRIPE_SECRET_KEY: cfg.key, PATH: process.env.PATH ?? "" },
-      };
+      return npxServer(["-y", "@stripe/mcp@0.3.4", "--tools=all"], { STRIPE_SECRET_KEY: cfg.key, PATH: process.env.PATH ?? "" });
     case "posthog":
       return {
         type: "http",

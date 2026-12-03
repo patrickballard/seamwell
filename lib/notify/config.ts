@@ -3,7 +3,7 @@ import path from "node:path";
 import { IN_KEYCHAIN, maskSecret } from "../board/config";
 import { DEFAULT_EVENTS, NOTIFY_EVENTS, type NotifyEvents, type NotifySettingsView } from "../notify-types";
 import { secretStore, storageLabel } from "../secrets";
-import { DATA_DIR } from "../store";
+import { DATA_DIR, renameRetry } from "../store";
 import { isSlackUrl } from "./payload";
 
 /**
@@ -35,7 +35,7 @@ function write(s: Saved) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = `${FILE}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(s, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, FILE);
+  renameRetry(tmp, FILE);
   fs.chmodSync(FILE, 0o600);
 }
 

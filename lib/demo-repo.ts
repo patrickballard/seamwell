@@ -86,7 +86,7 @@ export function ensureDemoFixBranch(repo = DEMO_REPO): { branch: string; base: s
       return { branch: DEMO_OLD_BRANCH, base };
     } catch {}
     const tmp = path.join(path.dirname(repo), ".old-fix");
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
     git("worktree", "prune");
     git("worktree", "add", "-q", "-b", DEMO_OLD_BRANCH, tmp, base);
     fs.writeFileSync(path.join(tmp, "lib/checkout.ts"), OLD_FIX_CHECKOUT);
@@ -103,7 +103,7 @@ export function ensureDemoFixBranch(repo = DEMO_REPO): { branch: string; base: s
 export function ensureDemoRepo(): string {
   if (ready && fs.existsSync(path.join(DEMO_REPO, ".git"))) return DEMO_REPO;
   if (!fs.existsSync(path.join(DEMO_REPO, ".git"))) {
-    fs.rmSync(DEMO_REPO, { recursive: true, force: true });
+    fs.rmSync(DEMO_REPO, { recursive: true, force: true, maxRetries: 5 });
     for (const [f, body] of Object.entries({ ...FILES, "lib/pricing.ts": BEFORE })) {
       fs.mkdirSync(path.dirname(path.join(DEMO_REPO, f)), { recursive: true });
       fs.writeFileSync(path.join(DEMO_REPO, f), body);
