@@ -6,6 +6,7 @@ import type { BoardData, InboxItem, ServiceId } from "@/lib/board/types";
 import { findShortcut, formatBinding, matches, type CommandId, type Scope } from "@/lib/shortcuts";
 import type { AgentInfo, ThreadView } from "@/lib/types";
 import Board from "./Board";
+import { APP_VIEW, AppPane, AppSheet, AppsNav, useApps } from "./Apps";
 import { dispatchCommand } from "./commands";
 import Connections from "./Connections";
 import FixDialog from "./FixDialog";
@@ -32,7 +33,7 @@ export function ago(ts: number) {
   return `${Math.floor(s / 86400)}d`;
 }
 
-/** `null` is the board, "usage" is the usage page; any other value is a thread id. Mirrored in the URL hash. */
+/** `null` is the board, "usage" is the usage page, "app:<id>" is an app; any other value is a thread id. Mirrored in the URL hash. */
 type View = string | null;
 const USAGE = "usage";
 
@@ -72,6 +73,14 @@ export default function App() {
   const [customize, setCustomize] = useState(false);
   const [archiving, setArchiving] = useState<{ id: string; error?: string; busy?: boolean } | null>(null);
   const [notice, setNotice] = useState("");
+  const [apps, loadApps] = useApps();
+  const [addingApp, setAddingApp] = useState(false);
+  // A task an app suggested, shown in the new-thread sheet until you start it or close it.
+  const [suggested, setSuggested] = useState<{ prompt: string; app: string; resolve: (r: { started: boolean; threadId?: string }) => void } | null>(null);
+  const suggestTask = useCallback(
+    (t: { prompt: string; title?: string; app: string }) => new Promise<{ started: boolean; threadId?: string }>((resolve) => setSuggested({ prompt: t.prompt, app: t.app, resolve })),
+    [],
+  );
   const filterRef = useRef<HTMLInputElement>(null);
   const waitingBefore = useRef(new Set<string>());
   const mac = useMac();
@@ -150,7 +159,13 @@ export default function App() {
   };
 
   const { sections, order } = useMemo(() => layout(threads, filter, collapsed), [threads, filter, collapsed]);
-  const threadId = view && view !== USAGE ? view : null;
+  const threadId = view && view !== USAGE && !view.startsWith(APP_VIEW) ? view : null;
+  // An app opened by link (or added in another tab) that the sidebar doesn't list yet.
+  const appId = view?.startsWith(APP_VIEW) ? view.slice(APP_VIEW.length) : null;
+  useEffect(() => {
+    if (appId && !apps.some((a) => a.id === appId)) void loadApps();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appId]);
   const current = threads.find((t) => t.id === threadId);
 
   // ---------- Thread edits ----------
@@ -361,7 +376,7 @@ export default function App() {
           <IconPlus size={14} /> New thread
         </button>
 
-        <div className="side-list">
+        <div className="side-list side-nav">
           <button className={`side-item ${view === null ? "on" : ""}`} onClick={() => go(null)} aria-current={view === null ? "page" : undefined} title={`Board (${formatBinding("mod+b", mac)})`}>
             <span className="ic">
               <IconBoard />
@@ -375,6 +390,8 @@ export default function App() {
             <span className="t">Usage</span>
           </button>
         </div>
+
+        <AppsNav apps={apps} view={view} onGo={go} onAdd={() => setAddingApp(true)} />
 
         <Sidebar
           sections={sections}
@@ -422,6 +439,18 @@ export default function App() {
       <main className="main">
         {view === USAGE ? (
           <Usage onOpenThread={go} agentLabel={agentLabel} />
+        ) : view?.startsWith(APP_VIEW) ? (
+          <AppPane
+            key={view}
+            id={view.slice(APP_VIEW.length)}
+            board={board && Date.now() - board.at < 60_000 ? board.data : null}
+            onSuggest={suggestTask}
+            onChanged={() => void loadApps()}
+            onRemoved={() => {
+              void loadApps();
+              go(null);
+            }}
+          />
         ) : view ? (
           <ThreadPane
             key={view}
@@ -450,6 +479,33 @@ export default function App() {
           onCreated={(t) => {
             setShowNew(false);
             added(t);
+          }}
+        />
+      )}
+      {addingApp && (
+        <AppSheet
+          onClose={() => setAddingApp(false)}
+          onSaved={(a) => {
+            setAddingApp(false);
+            void loadApps();
+            go(APP_VIEW + a.id);
+          }}
+        />
+      )}
+      {suggested && (
+        <NewThread
+          agents={agents}
+          initialPrompt={suggested.prompt}
+          subtitle={`Suggested by ${suggested.app}. Check the task: nothing starts until you click Start.`}
+          onClose={() => {
+            suggested.resolve({ started: false });
+            setSuggested(null);
+          }}
+          onCreated={(t) => {
+            suggested.resolve({ started: true, threadId: t.id });
+            setSuggested(null);
+            setThreads((prev) => [t, ...prev.filter((p) => p.id !== t.id)]);
+            setNotice(`Started "${t.title}"`);
           }}
         />
       )}

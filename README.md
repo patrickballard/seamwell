@@ -48,6 +48,8 @@ You need macOS or Linux, Node.js 20.9 or newer, git, and a coding agent installe
 
 **Your stack, your board.** Pick the tools you use, drag them into the order you work, hide the numbers you don't care about, and choose an accent colour. ⌘K searches every thread and action, every main action has a shortcut, the Usage page shows what your agents cost, and Slack or a webhook can tell you when something needs you.
 
+**Bring your own apps.** Paste a Claude artifact, a ChatGPT or Gemini canvas, or a v0, Lovable or Bolt export (HTML or a React component) and it becomes an app in Seamwell's sidebar. React artifacts get React, Tailwind and their npm imports loaded for them. If you allow it, an app can read the inbox, tool metrics, threads or usage through `window.seamwell`, save its own data, and suggest a task for an agent, which you start yourself. **Copy build prompt** gives Claude, ChatGPT or Gemini what they need to build one. Apps run in a sandbox with no access to Seamwell's sign-ins, and one that can read your data can't send requests to other sites.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/customize-dark.png">
   <img alt="Customize: the tools on your board, and the catalogue of tools to add" src="docs/images/customize-light.png">
@@ -82,6 +84,7 @@ Seamwell is early. What's been checked, and what hasn't:
 - **Built-in plugins**: library docs (Context7), a headless browser (Playwright) and Next.js devtools as tool servers, plus four skills (incident fix, systematic debugging, verify before done, security review) written into each worktree and kept out of diffs.
 - **The whole loop has run for real** on a test app on GitHub, Vercel and Sentry: a bad commit deployed, Seamwell named it from the Sentry error, Claude Code fixed it with a failing test first, Seamwell opened and merged the pull request on github.com, and it confirmed no new errors after the fix deployed. Review comments, Address comments and Watch PR (including its automatic push) have run against real pull requests too.
 - **Newer agent options** have run on real Claude Code 2.1.333: images, model and effort, the spend cap stopping a run, forking a thread with its conversation, Plan first with approval, and messages sent while the agent works.
+- **Apps** have run in a Chromium browser with an HTML app and a Claude-style React artifact (Recharts, lucide-react, Tailwind): live inbox and usage data, storage, and a suggested thread. A probe app confirmed the sandbox blocks Seamwell's API, cookies, the parent page, popups, requests to other sites and navigating away. Linked apps on sites that refuse framing (claude.ai, chatgpt.com) open in a new tab instead.
 - **Slack notifications** have been tested against a local receiver, not Slack itself.
 - macOS and Linux. Windows isn't tested.
 

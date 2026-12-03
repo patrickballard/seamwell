@@ -86,6 +86,14 @@ export const IconPlug = (p: P) => (
   </Svg>
 );
 /** Two people: bring in another agent. */
+export const IconApps = (p: P) => (
+  <Svg {...p}>
+    <rect x="3" y="3" width="6" height="6" rx="1.6" />
+    <rect x="11" y="3" width="6" height="6" rx="1.6" />
+    <rect x="3" y="11" width="6" height="6" rx="1.6" />
+    <path d="M14 11.5v5M11.5 14h5" />
+  </Svg>
+);
 export const IconUsers = (p: P) => (
   <Svg {...p}>
     <circle cx="7.5" cy="7" r="2.5" />

@@ -107,3 +107,25 @@ input[type="text"].picker-other.compact { width: 150px; height: 24px; font-size:
 .plugins > summary { cursor: pointer; }
 .plugin-group { margin-top: 6px; }
 .plugin-group > .hint { display: block; margin-bottom: 2px; }
+
+/* Apps: artifacts and canvases you add to Seamwell */
+.side-nav { flex: none; }
+.side-apps { flex: 0 1 auto; min-height: 64px; max-height: 30vh; }
+.side-apps-head { display: flex; align-items: center; justify-content: space-between; padding-right: 4px; }
+.side-item .app-badge { width: 16px; height: 16px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 16%, transparent); font-size: 10px; font-weight: 700; line-height: 1; }
+.side-item.muted-item .t { color: var(--text-2); font-weight: 400; }
+.app-source { width: 100%; min-height: 160px; font-size: 12px; resize: vertical; }
+.build-help { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--fill-2, rgba(127,127,127,.08)); font-size: 12.5px; }
+.build-help b { grid-column: 1; }
+.build-help span { grid-column: 1; color: var(--text-2); }
+.build-help .btn { grid-column: 2; grid-row: 1 / span 2; }
+.app-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.app-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px 12px; border-bottom: 0.5px solid var(--hairline); }
+.app-title { flex: 1; min-width: 0; }
+.app-title h1 { margin: 0; font-size: 17px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-meta { font-size: 12px; color: var(--text-2); }
+.app-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.app-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
+.app-error { margin: 8px 18px 0; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--red, #d70015) 12%, transparent); font-size: 12.5px; }
+.empty-pane { display: grid; place-content: center; justify-items: center; gap: 12px; height: 100%; color: var(--text-2); text-align: center; padding: 24px; }
+@media (max-width: 640px) { .app-head { flex-wrap: wrap; } .build-help { grid-template-columns: 1fr; } .build-help .btn { grid-column: 1; grid-row: auto; justify-self: start; } }

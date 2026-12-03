@@ -74,17 +74,22 @@ export default function NewThread({
   agents,
   onClose,
   onCreated,
+  initialPrompt,
+  subtitle,
 }: {
   agents: AgentInfo[];
   onClose: () => void;
   onCreated: (t: ThreadView) => void;
+  /** A task suggested by an app; you can still edit it, and nothing starts until you click Start. */
+  initialPrompt?: string;
+  subtitle?: string;
 }) {
   const [repoPath, setRepoPath, rememberRepo] = useLastRepo();
   const [agent, setAgent] = useState<AgentId>(agents.find((a) => a.installed)?.id ?? "claude");
   const [permission, setPermission] = useState<PermissionMode>("ask");
   const [planNext, setPlanNext] = useState<PermissionMode>("ask");
   const [prepare, setPrepare] = usePrepare();
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(initialPrompt ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [over, setOver] = useState(false);
@@ -119,7 +124,7 @@ export default function NewThread({
   return (
     <Sheet
       title="New thread"
-      subtitle="The agent works on its own branch, in its own copy of the repo."
+      subtitle={subtitle ?? "The agent works on its own branch, in its own copy of the repo."}
       onClose={onClose}
       onSubmit={submit}
       footer={

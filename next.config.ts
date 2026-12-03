@@ -13,7 +13,17 @@ const config: NextConfig = {
   devIndicators: false,
   // Another site could load Seamwell in a hidden frame and trick you into clicking its buttons.
   async headers() {
-    return [{ source: "/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] }];
+    // The exceptions are an app's host and frame pages, which Seamwell shows in frames (they set their own policies).
+    return [
+      {
+        source: "/:path((?!api/apps/[a-z0-9]+/(?:frame|host)$).*)",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          // Seamwell's pages frame nothing but its own app host pages.
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; frame-src 'self'" },
+        ],
+      },
+    ];
   },
 };
 
