@@ -122,8 +122,14 @@ ok(!!board.demoRepo, "demo mode creates its sample repo");
 const demoAgents = JSON.parse((await get(demo.url, "/api/agents")).text);
 ok(demoAgents.some((a) => a.label === "Demo agent" && a.installed), "demo mode uses the bundled demo agent");
 
-// A second copy picks the next free port instead of failing.
-const second = await start(["--demo"]);
+// A second copy on the same data folder is turned away, saying where the first one is (lib/data-lock.ts).
+const dup = await start(["--demo"]).then(
+  (s) => (stop(s), new Error("started")),
+  (e) => e,
+);
+ok(/already running at http:\/\/127\.0\.0\.1:\d+ with the same data folder/.test(dup.message), "a second copy on the same data folder is refused", dup.message.slice(0, 300));
+// A second copy with its own data folder picks the next free port instead of failing.
+const second = await start([], { SEAMWELL_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "sw-pack-second-")), SEAMWELL_SECRETS: "file" });
 ok(second.url !== demo.url, `a second copy picks another port (${second.url})`);
 const refused = await fetch(`${second.url}/api/shutdown`, { method: "POST", headers: { Origin: second.url } });
 ok(refused.status === 401, "the shutdown request needs the launch token", String(refused.status));
