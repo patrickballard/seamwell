@@ -1,0 +1,13 @@
+{
+  "name": "seamwell",
+  "owner": { "name": "Paddy", "url": "https://github.com/patrickballard" },
+  "metadata": { "description": "Seamwell's Claude Code plugin." },
+  "plugins": [
+    {
+      "name": "seamwell",
+      "source": "./plugins/seamwell",
+      "description": "Production debugging skills for Claude Code, and a skill that opens Seamwell's ranked inbox of production problems.",
+      "category": "development"
+    }
+  ]
+}

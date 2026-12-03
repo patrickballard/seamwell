@@ -1,0 +1,80 @@
+/* Seamwell's design tokens: the same :root as app/globals.css (a test keeps them identical).
+   The website and the desktop app's own pages use these, so everything looks like one product. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Helvetica Neue", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Helvetica Neue", system-ui, sans-serif;
+  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+
+  /* Light: Apple system palette */
+  --backdrop: #e9ebf0;
+  --ambient-a: rgba(120, 160, 255, 0.28);
+  --ambient-b: rgba(255, 190, 150, 0.22);
+  --panel: #fbfbfd;
+  --card: #ffffff;
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-strong: rgba(250, 250, 252, 0.82);
+  --glass-edge: rgba(255, 255, 255, 0.75);
+  --hairline: rgba(0, 0, 0, 0.08);
+  --separator: rgba(60, 60, 67, 0.13);
+  --fill: rgba(120, 120, 128, 0.12);
+  --fill-2: rgba(120, 120, 128, 0.08);
+  --fill-hover: rgba(120, 120, 128, 0.16);
+  --selection: rgba(0, 0, 0, 0.065);
+  --text: #1d1d1f;
+  --text-2: #6e6e73;
+  --text-3: #a1a1a6;
+  --accent: #0071e3;
+  --accent-hover: #0077ed;
+  --accent-soft: rgba(0, 113, 227, 0.1);
+  --on-accent: #ffffff;
+  --green: #28a745;
+  --orange: #f08c00;
+  --red: #e5372d;
+  --blue: #0071e3;
+  --code-bg: #f5f5f7;
+  --add-bg: rgba(52, 199, 89, 0.12);
+  --del-bg: rgba(255, 59, 48, 0.1);
+  --shadow-panel: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04), 0 12px 32px -12px rgba(0, 0, 0, 0.12);
+  --shadow-card: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-float: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 8px 28px -6px rgba(0, 0, 0, 0.18);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --backdrop: #08090b;
+    --ambient-a: rgba(70, 110, 255, 0.22);
+    --ambient-b: rgba(255, 140, 90, 0.12);
+    --panel: #161618;
+    --card: #1f1f22;
+    --glass: rgba(36, 36, 40, 0.55);
+    --glass-strong: rgba(30, 30, 33, 0.8);
+    --glass-edge: rgba(255, 255, 255, 0.09);
+    --hairline: rgba(255, 255, 255, 0.08);
+    --separator: rgba(84, 84, 88, 0.42);
+    --fill: rgba(118, 118, 128, 0.24);
+    --fill-2: rgba(118, 118, 128, 0.14);
+    --fill-hover: rgba(118, 118, 128, 0.32);
+    --selection: rgba(255, 255, 255, 0.09);
+    --text: #f5f5f7;
+    --text-2: #98989d;
+    --text-3: #636366;
+    --accent: #0a84ff;
+    --accent-hover: #2b95ff;
+    --accent-soft: rgba(10, 132, 255, 0.18);
+    --green: #30d158;
+    --orange: #ff9f0a;
+    --red: #ff453a;
+    --blue: #0a84ff;
+    --code-bg: #111113;
+    --add-bg: rgba(48, 209, 88, 0.14);
+    --del-bg: rgba(255, 69, 58, 0.14);
+    --shadow-panel: 0 0 0 0.5px rgba(255, 255, 255, 0.06), 0 16px 40px -16px rgba(0, 0, 0, 0.6);
+    --shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+    --shadow-float: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 10px 30px -6px rgba(0, 0, 0, 0.6);
+    --specular: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    color-scheme: dark;
+  }
+}

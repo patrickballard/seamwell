@@ -31,6 +31,13 @@ npx seamwell
 
 You need macOS or Linux, Node.js 20.9 or newer, git, and a coding agent installed and signed in: [Claude Code](https://claude.com/claude-code) is the tested one. Codex, Antigravity, Gemini CLI (with a paid Gemini API key: Google stopped personal sign-ins in June 2026), Grok Build, Cursor CLI and OpenCode work too, experimentally, each on your own subscription or key. Seamwell listens only on `127.0.0.1` and keeps its data in `~/.seamwell`.
 
+**Claude Code plugin.** Seamwell's debugging skills (incident fix, systematic debugging, verify before done, security review) work in any project, with or without Seamwell running:
+
+```
+/plugin marketplace add patrickballard/seamwell
+/plugin install seamwell@seamwell
+```
+
 ## What it does
 
 **One incident, not twelve alerts.** Problems from different tools that start together, or point at the same commit, become one story with a suspect commit and a timeline. The inbox ranks everything else on one scale, roughly "dollars at risk", so a Sentry error and a Stripe spike can be compared. Each problem says how likely it is to be fixable in code, and whether you've fixed something like it before.

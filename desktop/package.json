@@ -1,0 +1,21 @@
+{
+  "name": "seamwell-desktop",
+  "productName": "Seamwell",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Seamwell as a Mac and Windows app: the same local server as npx seamwell, in its own window.",
+  "author": "Paddy",
+  "license": "MIT",
+  "homepage": "https://github.com/patrickballard/seamwell",
+  "main": "main.js",
+  "scripts": {
+    "server": "node ../scripts/package.mjs",
+    "start": "electron .",
+    "dist:mac": "electron-builder --config electron-builder.config.cjs --mac --publish never",
+    "dist:win": "electron-builder --config electron-builder.config.cjs --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.3.4",
+    "electron-builder": "26.18.1"
+  }
+}
