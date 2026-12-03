@@ -29,7 +29,7 @@ When you're ready to use it for real:
 npx seamwell
 ```
 
-You need macOS or Linux, Node.js 20.9 or newer, git, and a coding agent installed and signed in: [Claude Code](https://claude.com/claude-code) is the tested one. Codex, Gemini CLI, Antigravity, Grok Build, Cursor CLI and OpenCode work too, experimentally, each on your own subscription or key. Seamwell listens only on `127.0.0.1` and keeps its data in `~/.seamwell`.
+You need macOS or Linux, Node.js 20.9 or newer, git, and a coding agent installed and signed in: [Claude Code](https://claude.com/claude-code) is the tested one. Codex, Antigravity, Gemini CLI (with a paid Gemini API key: Google stopped personal sign-ins in June 2026), Grok Build, Cursor CLI and OpenCode work too, experimentally, each on your own subscription or key. Seamwell listens only on `127.0.0.1` and keeps its data in `~/.seamwell`.
 
 ## What it does
 
@@ -77,7 +77,7 @@ Seamwell is early. What's been checked, and what hasn't:
 
 - **Tested end to end** with Claude Code: threads, approvals, follow-ups, diffs, archive, and fixing the demo bug with the real agent.
 - **Connectors** are tested against fixtures shaped like each API's documented responses, and marked **Beta** until they pass [live checks](docs/live-checks.md) against a real account. **GitHub**, **Vercel** and **Sentry** (including Sentry's EU region) are Verified: their numbers matched the tools' own on real accounts. If a connector's numbers differ from the tool's own dashboard, open Connections, use **Inspect**, and [open an issue](https://github.com/patrickballard/seamwell/issues) with the copied report. It holds the response structure only, no values.
-- **Other agents** haven't been run against real installs yet. Codex uses `codex exec --json`, updated for Codex 0.173. Gemini CLI, Antigravity, Grok Build, Cursor CLI and OpenCode run over the Agent Client Protocol, which is tested against a stand-in agent. What each one can do (approvals, plan mode, images, spend caps, tools) is listed in [lib/agent-info.ts](lib/agent-info.ts).
+- **Other agents:** Codex (0.173) and Antigravity (1.5.22) have run real tasks end to end: edits, tests, session resume, approvals (Antigravity), a handoff and a cross-agent review. Gemini CLI, Grok Build, Cursor CLI and OpenCode run over the same Agent Client Protocol code but haven't been run against real installs yet. What each one can do (approvals, plan mode, images, spend caps, tools) is listed in [lib/agent-info.ts](lib/agent-info.ts).
 - **Agents working together** (hand off, second opinion, race, and building a plan with a different agent) has run with the demo agent. You start each step; nothing passes between agents on its own.
 - **Built-in plugins**: library docs (Context7), a headless browser (Playwright) and Next.js devtools as tool servers, plus four skills (incident fix, systematic debugging, verify before done, security review) written into each worktree and kept out of diffs.
 - **The whole loop has run for real** on a test app on GitHub, Vercel and Sentry: a bad commit deployed, Seamwell named it from the Sentry error, Claude Code fixed it with a failing test first, Seamwell opened and merged the pull request on github.com, and it confirmed no new errors after the fix deployed. Review comments, Address comments and Watch PR (including its automatic push) have run against real pull requests too.

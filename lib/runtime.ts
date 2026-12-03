@@ -295,6 +295,7 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
         threadId: id,
         label: adapter.label,
         login: AGENTS[adapter.id].login,
+        note: AGENTS[adapter.id].note,
         cwd: thread.worktreePath,
         prompt: prompt + note,
         images: turnInput(id, prompt, attachments).images ?? [],
@@ -332,7 +333,7 @@ export function runTurn(thread: Thread, prompt: string, origin: string, opts: { 
     if (adapter.caps.steer) child.stdin?.write(`${payload}\n`);
     else child.stdin?.end(payload);
     readline.createInterface({ input: child.stdout! }).on("line", (line) => {
-      if (line.trim()) adapter.parse?.(line, onEvent, setSession);
+      if (line.trim()) adapter.parse?.(line, onEvent, setSession, thread.worktreePath);
     });
   }
 

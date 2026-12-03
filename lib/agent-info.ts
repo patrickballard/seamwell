@@ -17,6 +17,8 @@ export interface AgentCaps {
   mcp: boolean;
   /** A fork carries the parent's own conversation over, not just a summary of it. */
   forkSession: boolean;
+  /** "Edits only" still runs commands (in the agent's own sandbox). Elsewhere that mode refuses them. */
+  editsRunCommands?: boolean;
 }
 
 export interface AgentMeta {
@@ -33,6 +35,8 @@ export interface AgentMeta {
   login: string;
   /** Placeholder for the model field. */
   modelHint: string;
+  /** Anything else you need to know to use it, shown beside the install line and with sign-in errors. */
+  note?: string;
 }
 
 const ACP: AgentCaps = { approvals: true, plan: true, steer: false, images: true, cost: false, mcp: true, forkSession: false };
@@ -54,30 +58,32 @@ export const AGENTS: Record<AgentId, AgentMeta> = {
     vendor: "OpenAI",
     transport: "headless",
     // `codex exec` has no approval hook and no way to send messages mid-turn. Plan runs read-only.
-    caps: { approvals: false, plan: true, steer: false, images: true, cost: false, mcp: false, forkSession: false },
+    caps: { approvals: false, plan: true, steer: false, images: true, cost: false, mcp: false, forkSession: false, editsRunCommands: true },
     install: "npm install -g @openai/codex",
     login: "codex login",
     modelHint: "gpt-6.2-sol",
   },
+  antigravity: {
+    id: "antigravity",
+    label: "Antigravity (Gemini)",
+    vendor: "Google",
+    transport: "acp",
+    caps: ACP,
+    install: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    // Google moved personal Gemini subscriptions (free, AI Pro, Ultra) here from Gemini CLI in June 2026.
+    login: "agy",
+    modelHint: "Model id, as the agent names it",
+  },
   gemini: {
     id: "gemini",
-    label: "Gemini CLI",
+    label: "Gemini CLI (API key)",
     vendor: "Google",
     transport: "acp",
     caps: ACP,
     install: "npm install -g @google/gemini-cli",
     login: "gemini",
     modelHint: "Model id, as the agent names it",
-  },
-  antigravity: {
-    id: "antigravity",
-    label: "Antigravity",
-    vendor: "Google",
-    transport: "acp",
-    caps: ACP,
-    install: "See antigravity.google/docs/cli",
-    login: "agy",
-    modelHint: "Model id, as the agent names it",
+    note: "Personal Google accounts can't sign in to Gemini CLI any more (Google moved them to Antigravity in June 2026). It needs a paid Gemini API key in GEMINI_API_KEY, or a Code Assist Standard or Enterprise plan. Otherwise, use Antigravity.",
   },
   grok: {
     id: "grok",

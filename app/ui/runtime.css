@@ -100,6 +100,7 @@ input[type="text"].picker-other.compact { width: 150px; height: 24px; font-size:
 .more-agents ul { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
 .more-agents li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 .more-agents li small { color: var(--text-3); }
+.more-agents li .agent-note { flex-basis: 100%; }
 .more-agents code { font-size: 11px; background: var(--fill, rgba(127,127,127,.12)); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
 
 /* Plugins, in the new-thread and fix sheets. */

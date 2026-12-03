@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ADAPTERS, claudePermissionMode, claudeUserMessage, permissionFor, usesApprovals } from "./agents";
+import { ADAPTERS, carriedMode, claudePermissionMode, claudeUserMessage, permissionFor, unwrapShell, usesApprovals } from "./agents";
 import { cleanEffort, cleanModel, modelLabel } from "./models";
 
 const claude = ADAPTERS.claude;
@@ -89,6 +89,32 @@ test("Codex parse: file changes and MCP calls finish, item errors are warnings, 
   assert.equal(ev[3].output, "ok");
   assert.equal(ev[5].isError, true);
   assert.equal(ev[5].text, "Quota exceeded");
+});
+
+test("Codex parse: commands without the login-shell wrapper, edits as worktree-relative paths", () => {
+  // Shapes from a real Codex 0.173 run.
+  const ev: { tool?: string; input?: any; output?: string }[] = [];
+  const p = (o: object) => codex.parse!(JSON.stringify(o), (e) => ev.push(e), () => {}, "/w/t1");
+  p({ type: "item.started", item: { id: "c1", type: "command_execution", command: `/bin/zsh -lc "sed -n '1,240p' lib/a.ts && echo \\"hi\\""` } });
+  p({ type: "item.started", item: { id: "c2", type: "command_execution", command: "/bin/zsh -lc 'npm test'" } });
+  p({ type: "item.completed", item: { id: "f1", type: "file_change", status: "completed", changes: [{ path: "/w/t1/lib/a.ts", kind: "update" }, { path: "/w/t1/lib/b.ts", kind: "add" }] } });
+  assert.equal(ev[0].input.command, `sed -n '1,240p' lib/a.ts && echo "hi"`);
+  assert.equal(ev[1].input.command, "npm test");
+  assert.equal(ev[2].tool, "Edit");
+  assert.equal(ev[2].input.file_path, "lib/a.ts, lib/b.ts");
+  assert.equal(ev[3].output, "update lib/a.ts\nadd lib/b.ts");
+  assert.equal(unwrapShell("bash -lc 'echo '\\''x'\\'''"), "echo 'x'");
+  assert.equal(unwrapShell("npm test"), "npm test");
+  assert.equal(unwrapShell(["git", "status"]), "git status");
+});
+
+test("carriedMode: Codex's Edits only runs commands, so agents that would refuse them get Ask me", () => {
+  assert.equal(carriedMode("codex", "antigravity", "edits"), "ask");
+  assert.equal(carriedMode("codex", "claude", "edits"), "ask");
+  assert.equal(carriedMode("antigravity", "codex", "edits"), "edits");
+  assert.equal(carriedMode("claude", "gemini", "edits"), "edits");
+  assert.equal(carriedMode("codex", "antigravity", "plan"), "plan");
+  assert.equal(carriedMode("antigravity", "codex", "ask"), "edits");
 });
 
 test("permissionFor: modes an agent can't do fall back to edits", () => {

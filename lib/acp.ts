@@ -65,16 +65,18 @@ function commandOf(raw: any, title?: string): string | undefined {
 }
 
 /** A tool call as Seamwell shows it: Claude Code's tool names where the kind matches, so the cards render the same. */
-export function toolOf(call: any): PermissionAsk {
+export function toolOf(call: any, cwd?: string): PermissionAsk {
   const kind: ToolKind = call?.kind ?? "other";
   const raw = call?.rawInput;
   const title: string | undefined = typeof call?.title === "string" ? call.title : undefined;
-  const path = firstPath(call?.locations) ?? raw?.path ?? raw?.file_path ?? raw?.filePath;
+  const abs = firstPath(call?.locations) ?? raw?.path ?? raw?.file_path ?? raw?.filePath;
+  // Paths inside the worktree are shown relative to it.
+  const path = cwd && typeof abs === "string" && abs.startsWith(`${cwd}/`) ? abs.slice(cwd.length + 1) : abs;
   switch (kind) {
     case "execute":
       return { tool: "Bash", kind, input: { command: commandOf(raw, title) ?? "", ...(title ? { description: title } : {}) } };
     case "edit":
-      return { tool: "Edit", kind, input: { file_path: path ?? title ?? "", ...(raw && typeof raw === "object" ? raw : {}) } };
+      return { tool: "Edit", kind, input: { ...(raw && typeof raw === "object" ? raw : {}), file_path: path ?? title ?? "" } };
     case "read":
       return { tool: "Read", kind, input: { file_path: path ?? title ?? "" } };
     case "search":
@@ -126,7 +128,10 @@ export class UpdateMapper {
   costUsd?: number;
   private lastPlan = "";
 
-  constructor(private emit: (e: NewEvent) => void) {}
+  constructor(
+    private emit: (e: NewEvent) => void,
+    private cwd?: string,
+  ) {}
 
   flush() {
     if (this.thought.trim()) this.emit({ kind: "reasoning", text: this.thought.trim() });
@@ -157,7 +162,7 @@ export class UpdateMapper {
         const id = String(u.toolCallId ?? "");
         if (this.calls.has(id)) return this.toolUpdate(u);
         this.calls.set(id, { done: false });
-        const t = toolOf(u);
+        const t = toolOf(u, this.cwd);
         this.emit({ kind: "tool_call", tool: t.tool, callId: id, input: t.input });
         this.toolUpdate(u);
         return;
@@ -190,11 +195,12 @@ export class UpdateMapper {
     if (call?.done) return;
     if (!call) {
       // An update for a call the agent never announced: show the call first.
-      const t = toolOf(u);
+      const t = toolOf(u, this.cwd);
       this.emit({ kind: "tool_call", tool: t.tool, callId: id, input: t.input });
     }
     this.calls.set(id, { done: true });
-    this.emit({ kind: "tool_result", callId: id, output: toolOutput(u), isError: u.status === "failed" });
+    const out = toolOutput(u);
+    this.emit({ kind: "tool_result", callId: id, output: this.cwd ? out.split(`${this.cwd}/`).join("") : out, isError: u.status === "failed" });
   }
 }
 
@@ -333,6 +339,8 @@ export interface AcpTurn {
   threadId: string;
   label: string;
   login: string;
+  /** Extra sign-in help for this agent, added to the sign-in error. */
+  note?: string;
   cwd: string;
   prompt: string;
   images: { path: string; type: string }[];
@@ -366,7 +374,13 @@ export const PLAN_PREFIX =
  * Returns a cancel function through `onCancel` for the Stop button.
  */
 export async function driveAcp(child: ChildProcess, t: AcpTurn, hooks: AcpHooks, onCancel: (cancel: () => void) => void): Promise<void> {
-  const mapper = new UpdateMapper(hooks.emit);
+  // The last thing Seamwell refused, until the agent says something after it. Some agents end the
+  // turn on a refusal without a word, so Seamwell says why it stopped.
+  let refused: string | undefined;
+  const mapper = new UpdateMapper((e) => {
+    if (e.kind === "text") refused = undefined;
+    hooks.emit(e);
+  }, t.cwd);
   let sessionId: string | undefined;
   /** session/load replays history as updates: Seamwell already has it, so they're dropped. */
   let replaying = false;
@@ -382,7 +396,7 @@ export async function driveAcp(child: ChildProcess, t: AcpTurn, hooks: AcpHooks,
     async request(method, params) {
       if (method === "session/request_permission") {
         mapper.flush();
-        const ask = toolOf(params.toolCall);
+        const ask = toolOf(params.toolCall, t.cwd);
         const opts: any[] = Array.isArray(params.options) ? params.options : [];
         const pick = (kinds: string[]) => opts.find((o) => kinds.includes(o.kind))?.optionId;
         const allowId = pick(["allow_once"]) ?? pick(["allow_always"]);
@@ -395,7 +409,8 @@ export async function driveAcp(child: ChildProcess, t: AcpTurn, hooks: AcpHooks,
         if (v !== "ask") {
           if (v === "deny") {
             const why = t.review ? "Reviews are read-only." : t.permission === "plan" ? "Plan mode: no changes until you approve the plan." : "Not allowed in this thread's permission mode.";
-            hooks.emit({ kind: "status", text: `Refused ${ask.tool}${ask.kind === "execute" ? ` (${(ask.input as any).command})` : ""}. ${why}` });
+            refused = `${ask.tool}${ask.kind === "execute" ? ` (${(ask.input as any).command})` : ""}`;
+            hooks.emit({ kind: "status", text: `Refused ${refused}. ${why}` });
           }
           return answer(v === "allow");
         }
@@ -420,7 +435,7 @@ export async function driveAcp(child: ChildProcess, t: AcpTurn, hooks: AcpHooks,
 
   const fail = (e: unknown): never => {
     if (e instanceof RpcError && (e.code === AUTH_REQUIRED || /auth/i.test(e.message))) {
-      throw new Error(`${t.label} needs you to sign in. Run \`${t.login}\` in a terminal, sign in, then send your message again.`);
+      throw new Error(`${t.label} needs you to sign in. Run \`${t.login}\` in a terminal, sign in, then send your message again.${t.note ? ` ${t.note}` : ""}`);
     }
     throw e;
   };
@@ -436,7 +451,7 @@ export async function driveAcp(child: ChildProcess, t: AcpTurn, hooks: AcpHooks,
   const http = !!caps.mcpCapabilities?.http;
   const mcpServers = acpServers(t.servers, http);
   const dropped = Object.keys(t.servers).length - mcpServers.length;
-  if (dropped > 0) hooks.emit({ kind: "status", text: `${t.label} can't use web-hosted tool servers, so ${dropped} of them weren't mounted.` });
+  if (dropped > 0) hooks.emit({ kind: "status", text: `${t.label} can't use web-hosted tool servers, so ${dropped === 1 ? "1 wasn't" : `${dropped} weren't`} mounted.` });
 
   let res: any;
   let prompt = t.prompt;
@@ -478,6 +493,10 @@ export async function driveAcp(child: ChildProcess, t: AcpTurn, hooks: AcpHooks,
 
   const out: any = await conn.request("session/prompt", { sessionId, prompt: content });
   mapper.flush();
+  if (refused && !t.review) {
+    const how = t.permission === "plan" ? "Approve the plan to let it make changes" : "Switch this thread to Ask me to approve commands one by one";
+    hooks.emit({ kind: "status", text: `${t.label} stopped after Seamwell refused ${refused}. ${how}, then send a message to carry on.` });
+  }
   hooks.emit(
     resultFor(String(out?.stopReason ?? "end_turn"), {
       ...(mapper.costUsd !== undefined ? { costUsd: mapper.costUsd } : {}),

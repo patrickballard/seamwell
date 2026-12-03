@@ -68,8 +68,8 @@ if (!has("git")) fail("Seamwell needs git. Install it from https://git-scm.com a
 const agents = [
   ["claude", "Claude Code"],
   ["codex", "Codex"],
-  ["gemini", "Gemini CLI"],
-  ["agy", "Antigravity"],
+  ["agy", "Antigravity (Gemini)"],
+  ["gemini", "Gemini CLI (API key)"],
   ["grok", "Grok Build"],
   ["cursor-agent", "Cursor CLI"],
   ["opencode", "OpenCode"],
@@ -130,7 +130,7 @@ if (demo) {
 
 console.log(`\n  Seamwell ${pkg.version}${demo ? " (demo data)" : ""}`);
 if (!agents.length && !demo) {
-  console.log("  No coding agent found. Install Claude Code (https://claude.com/claude-code), Codex, Gemini CLI, Grok Build or OpenCode to start threads.");
+  console.log("  No coding agent found. Install Claude Code (https://claude.com/claude-code), Codex, Antigravity (Gemini), Grok Build, Cursor CLI or OpenCode to start threads.");
   console.log("  You can still connect services and look around, or try npx seamwell --demo.");
 }
 console.log("  Starting…");

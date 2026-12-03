@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { agentLabel, caps } from "./agent-info";
-import { ADAPTERS, detectAgents, isAgentId, permissionFor, usesApprovals } from "./agents";
+import { ADAPTERS, carriedMode, detectAgents, isAgentId, permissionFor, usesApprovals } from "./agents";
 import { forkBranch } from "./fork";
 import { createWorktree, forkWorktree } from "./git";
 import { BusyError, isRunning, record, runTurn, startThread, update } from "./runtime";
@@ -35,8 +35,8 @@ function checkThread(t: Thread | undefined): Thread {
 }
 
 /** The settings that carry over to another agent: the mode where it can do it, the cap where it reports cost. */
-function settingsFor(agent: AgentId, from: Thread, mode: PermissionMode = from.permission): Partial<Thread> {
-  const permission = permissionFor(agent, mode);
+function settingsFor(agent: AgentId, from: Thread, mode?: PermissionMode): Partial<Thread> {
+  const permission = carriedMode(from.agent, agent, mode ?? from.permission);
   const c = caps(agent);
   return {
     agent,
@@ -116,7 +116,7 @@ export async function startHelper(id: string, role: "review" | "race", to: unkno
 
   const now = Date.now();
   // A review reads and runs read-only commands: plan mode, without the plan card.
-  const mode: PermissionMode = role === "review" ? "plan" : parent.permission;
+  const mode: PermissionMode | undefined = role === "review" ? "plan" : undefined;
   const thread: Thread = {
     id: tid,
     title,

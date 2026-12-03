@@ -31,7 +31,7 @@ test("handoffPrompt: names both agents, quotes the work so far, and ends with wh
 
 test("reviewPrompt: read-only, with the focus, task and summary", () => {
   const p = reviewPrompt({ author: "gemini", baseRef: "abc", events, focus: "rounding" });
-  assert.match(p, /Gemini CLI, another coding agent, made them/);
+  assert.match(p, /Gemini CLI \(API key\), another coding agent, made them/);
   assert.match(p, /Don't edit any files/);
   assert.match(p, /> rounding/);
   assert.match(p, /verdict/);

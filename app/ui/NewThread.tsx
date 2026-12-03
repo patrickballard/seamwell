@@ -220,6 +220,7 @@ export function AgentChoices({
               <li key={a.id}>
                 <b>{a.label}</b> <small>{AGENTS[a.id].vendor}</small>
                 <code>{AGENTS[a.id].install}</code>
+                {AGENTS[a.id].note && <small className="agent-note">{AGENTS[a.id].note}</small>}
               </li>
             ))}
           </ul>

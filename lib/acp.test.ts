@@ -28,6 +28,16 @@ test("toolOf: ACP tool calls get Claude Code's tool names, so approval keys and 
   assert.equal(toolOf({ kind: "other", title: "sentry.get_issue" }).tool, "sentry.get_issue");
 });
 
+test("toolOf: paths inside the worktree show relative to it; the edit's own path wins over raw input", () => {
+  // Shapes from a real Antigravity 1.5.22 run.
+  const read = toolOf({ kind: "read", locations: [{ path: "/w/t1/lib/a.ts" }] }, "/w/t1");
+  assert.equal((read.input as any).file_path, "lib/a.ts");
+  const edit = toolOf({ kind: "edit", rawInput: { file_path: "/w/t1/lib/a.ts", Replacement: "x" } }, "/w/t1");
+  assert.equal((edit.input as any).file_path, "lib/a.ts");
+  assert.equal((edit.input as any).Replacement, "x");
+  assert.equal((toolOf({ kind: "read", locations: [{ path: "/etc/hosts" }] }, "/w/t1").input as any).file_path, "/etc/hosts");
+});
+
 test("UpdateMapper: chunks join into one message, tool calls finish once, cost is kept", () => {
   const ev: NewEvent[] = [];
   const m = new UpdateMapper((e) => ev.push(e));
@@ -142,6 +152,10 @@ test("driveAcp: edits mode refuses commands without asking; plan mode adds the p
   assert.deepEqual(edits.asked, []);
   assert.equal(edits.ev.find((e) => e.kind === "tool_result")?.isError, true);
   assert.ok(edits.ev.some((e) => e.kind === "status" && /Refused Bash/.test(e.text ?? "")));
+  // The fake says something after the refusal, so there's no "stopped after" note.
+  const stopped = edits.ev.some((e) => e.kind === "status" && /stopped after Seamwell refused/.test(e.text ?? ""));
+  const spokeAfter = edits.ev.slice(edits.ev.findIndex((e) => /Refused Bash/.test(e.text ?? ""))).some((e) => e.kind === "text");
+  assert.equal(stopped, !spokeAfter);
   const plan = await run({ permission: "plan" });
   assert.ok(plan.ev.some((e) => e.kind === "text" && e.text?.includes(PLAN_PREFIX.slice(0, 30))));
 });

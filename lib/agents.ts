@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { AGENTS, type AgentCaps } from "./agent-info";
+import { AGENTS, type AgentCaps, caps } from "./agent-info";
 import type { AgentId, AgentInfo, NewEvent, PermissionMode } from "./types";
 import { claudeModel, claudeTokens, codexTokens } from "./usage";
 
@@ -58,7 +58,8 @@ export interface AgentAdapter {
   /** Headless: what to write to stdin for one message. */
   input?(m: TurnInput): string;
   /** Headless: one line of the agent's output. */
-  parse?(line: string, emit: (e: NewEvent) => void, setSession: (id: string) => void): void;
+  /** `cwd` is the thread's worktree, so paths can be shown relative to it. */
+  parse?(line: string, emit: (e: NewEvent) => void, setSession: (id: string) => void, cwd?: string): void;
 }
 
 /** Claude Code's permission mode for each of Seamwell's. */
@@ -78,6 +79,15 @@ export function permissionFor(agent: AgentId, p: unknown): PermissionMode {
   if (p === "ask" && c.approvals) return "ask";
   if (p === "plan" && c.plan) return "plan";
   return "edits";
+}
+
+/**
+ * The mode a thread's work carries over in. "Edits only" on Codex still runs commands in its sandbox;
+ * other agents refuse them in that mode, so they get "Ask me" where they can ask.
+ */
+export function carriedMode(from: AgentId, to: AgentId, mode: PermissionMode): PermissionMode {
+  if (mode === "edits" && caps(from).editsRunCommands && !caps(to).editsRunCommands && caps(to).approvals) return "ask";
+  return permissionFor(to, mode);
 }
 
 /**
@@ -183,6 +193,18 @@ const claude: AgentAdapter = {
  * Its JSON output reports tokens but no dollar cost, so a spend cap can't be enforced for it. After a
  * resume, the tokens it reports are the session's totals.
  */
+/**
+ * Codex runs every command through a login shell (`/bin/zsh -lc "npm test"`). Shows the command
+ * itself, with the shell's quoting undone; anything else is left as it is.
+ */
+export function unwrapShell(command: unknown): string {
+  if (Array.isArray(command)) command = command.join(" ");
+  if (typeof command !== "string") return "";
+  const m = /^(?:\S*\/)?(?:ba|z)?sh -l?c (["'])([\s\S]*)\1$/.exec(command.trim());
+  if (!m) return command;
+  return m[1] === "'" ? m[2].replace(/'\\''/g, "'") : m[2].replace(/\\(["\\$`])/g, "$1");
+}
+
 const codex: AgentAdapter = {
   id: "codex",
   label: "Codex",
@@ -204,7 +226,7 @@ const codex: AgentAdapter = {
     return args;
   },
   input: (m) => m.prompt,
-  parse(line, emit, setSession) {
+  parse(line, emit, setSession, cwd) {
     let m: any;
     try {
       m = JSON.parse(line);
@@ -213,6 +235,7 @@ const codex: AgentAdapter = {
       return;
     }
     const item = m.item ?? {};
+    const rel = (p: string) => (cwd && typeof p === "string" && p.startsWith(`${cwd}/`) ? p.slice(cwd.length + 1) : p);
     switch (m.type) {
       case "thread.started":
         if (m.thread_id) setSession(m.thread_id);
@@ -220,7 +243,7 @@ const codex: AgentAdapter = {
         break;
       case "item.started":
         if (item.type === "command_execution") {
-          emit({ kind: "tool_call", tool: "Bash", callId: item.id, input: { command: item.command } });
+          emit({ kind: "tool_call", tool: "Bash", callId: item.id, input: { command: unwrapShell(item.command) } });
         } else if (item.type === "mcp_tool_call") {
           emit({ kind: "tool_call", tool: `${item.server}.${item.tool}`, callId: item.id, input: item.arguments });
         }
@@ -242,8 +265,8 @@ const codex: AgentAdapter = {
             });
             break;
           case "file_change": {
-            const changes: any[] = Array.isArray(item.changes) ? item.changes : [];
-            emit({ kind: "tool_call", tool: "apply_patch", callId: item.id, input: { changes } });
+            const changes: any[] = (Array.isArray(item.changes) ? item.changes : []).map((c: any) => ({ ...c, path: rel(c.path) }));
+            emit({ kind: "tool_call", tool: "Edit", callId: item.id, input: { file_path: changes.map((c) => c.path).join(", "), changes } });
             emit({
               kind: "tool_result",
               callId: item.id,
@@ -297,8 +320,8 @@ function acpAgent(id: AgentId, bin: string, args: string[]): AgentAdapter {
 export const ADAPTERS: Record<AgentId, AgentAdapter> = {
   claude,
   codex,
-  gemini: acpAgent("gemini", "gemini", ["--acp"]),
   antigravity: acpAgent("antigravity", "agy", ["acp"]),
+  gemini: acpAgent("gemini", "gemini", ["--acp"]),
   grok: acpAgent("grok", "grok", ["agent", "stdio"]),
   cursor: acpAgent("cursor", "cursor-agent", ["acp"]),
   opencode: acpAgent("opencode", "opencode", ["acp"]),
