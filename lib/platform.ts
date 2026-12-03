@@ -60,6 +60,9 @@ export const relPath: <T>(cwd: string | undefined, p: T, platform?: NodeJS.Platf
 /** Removes every `cwd/` prefix from text. */
 export const stripCwd: <T>(text: T, cwd: string | undefined, platform?: NodeJS.Platform) => T = impl.stripCwd;
 
+/** An environment with Windows' case-insensitive duplicates (Path/PATH) merged, the later one winning. */
+export const childEnv: <T extends Record<string, string | undefined> | undefined>(env: T, platform?: NodeJS.Platform) => T = impl.childEnv;
+
 /** Git for Windows' sh.exe (or `sh` on PATH), for shell scripts on Windows. */
 export const gitShell: (opts?: Opts) => string | undefined = impl.gitShell;
 

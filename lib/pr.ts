@@ -123,7 +123,10 @@ export function compareUrl(r: Remote, branch: string, base?: string): string | u
   return `https://${r.host}/${r.owner}/${r.name}/compare/${base ? `${refPath(base)}...` : ""}${refPath(branch)}?expand=1`;
 }
 
-function shellQuote(s: string) {
+/** Quotes an argument for a command you paste into a terminal: a POSIX shell, or on Windows PowerShell or cmd. */
+export function shellQuote(s: string, platform: NodeJS.Platform = process.platform) {
+  // Backslashes and drive colons are plain characters there; double quotes work in both of its shells.
+  if (platform === "win32") return /^[\w@+=:,.~\\/-]+$/.test(s) ? s : `"${s.replace(/"/g, '\\"')}"`;
   return /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 }
 

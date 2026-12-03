@@ -36,6 +36,8 @@ test("a worktree whose .git link was pointed inside it is refused", async () => 
   run("worktree", "add", "-q", "-b", "t", wt);
   checkGitLink(wt); // the real link is fine
   fs.mkdirSync(path.join(wt, "evil", "worktrees", "x"), { recursive: true });
+  // Remove it first: Windows marks the link file hidden, and won't open a hidden file for overwriting.
+  fs.rmSync(path.join(wt, ".git"));
   fs.writeFileSync(path.join(wt, ".git"), `gitdir: ${path.join(wt, "evil", "worktrees", "x")}\n`);
   assert.throws(() => checkGitLink(wt), /Seamwell won't run git/);
   await assert.rejects(git(wt, ["status"]), /Seamwell won't run git/);

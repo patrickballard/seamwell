@@ -127,7 +127,8 @@ test("MCP config: private file with the approval server and only the chosen serv
     mcp: ["github", "sentry", "vercel"] as ServiceId[],
   } as Thread;
   const file = writeMcpConfig(thread, "http://127.0.0.1:3100", (id) => DEMO_CONFIG[id])!;
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  // Windows has no Unix file modes (the data folder is locked with icacls instead).
+  if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   const cfg = JSON.parse(fs.readFileSync(file, "utf8")).mcpServers;
   assert.deepEqual(Object.keys(cfg).sort(), ["github", "seamwell", "sentry"], "vercel has no server");
   assert.equal(cfg.seamwell.url, "http://127.0.0.1:3100/api/mcp");

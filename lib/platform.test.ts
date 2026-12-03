@@ -58,15 +58,18 @@ const NPM_CMD = [
   'FOR /F "delims=" %%F IN (\'CALL "%NODE_EXE%" "%NPM_PREFIX_JS%"\') DO (',
   '  SET "NPM_PREFIX_NPM_CLI_JS=%%F\\node_modules\\npm\\bin\\npm-cli.js"',
   ")",
+  'IF EXIST "%NPM_PREFIX_NPM_CLI_JS%" (',
+  '  SET "NPM_CLI_JS=%NPM_PREFIX_NPM_CLI_JS%"',
+  ")",
   '"%NODE_EXE%" "%NPM_CLI_JS%" %*',
 ].join("\r\n");
 
 test("on Windows, bare names are found on PATH with PATHEXT, in PATH order, never in the current folder", () => {
   const a = bin({ "claude.cmd": CMD_SHIM, "node_modules/@anthropic-ai/claude-code/cli.js": "" });
-  const b = bin({ "claude.exe": "", "git.EXE": "", "tool.ps1": "", "tool.js": "" });
+  const b = bin({ "claude.exe": "", "git.exe": "", "tool.ps1": "", "tool.js": "" });
   const env = { Path: `${a};"${b}"`, PATHEXT: ".COM;.EXE;.BAT;.CMD;.VBS;.JS" };
   assert.equal(resolveCommand("claude", { env, ...win }), path.join(a, "claude.cmd"), "first folder on PATH wins");
-  assert.equal(resolveCommand("git", { env, ...win })?.toLowerCase(), path.join(b, "git.exe").toLowerCase(), "quoted PATH entries and any-case extensions work");
+  assert.equal(resolveCommand("git", { env: { ...env, PATHEXT: ".EXE" }, ...win }), path.join(b, "git.exe"), "quoted PATH entries and upper-case PATHEXT work");
   assert.equal(resolveCommand("tool", { env, ...win }), undefined, ".ps1 isn't runnable, and .js isn't run with Windows Script Host");
   assert.equal(resolveCommand("missing", { env, ...win }), undefined);
   // The PATH variable's name ignores case on Windows; an exact PATH (a test's override) wins.
@@ -115,7 +118,7 @@ test("Node scripts run with this Node on every OS; elsewhere other programs star
   assert.deepEqual(toolCommand("missing-tool", ["x"], { env: { PATH: "" }, ...win }), { command: "missing-tool", args: ["x"], verbatim: false }, "unknown: left to fail with ENOENT");
 });
 
-test("on macOS and Linux, commands are found on PATH only when executable", () => {
+test("on macOS and Linux, commands are found on PATH only when executable", { skip: process.platform === "win32" && "POSIX paths" }, () => {
   const dir = bin({ runme: "#!/bin/sh\n" });
   fs.writeFileSync(path.join(dir, "notexec"), "", { mode: 0o644 });
   assert.equal(resolveCommand("runme", { env: { PATH: `/nonexistent:${dir}` }, platform: "linux" }), path.join(dir, "runme"));
@@ -218,7 +221,8 @@ if (process.platform === "win32") {
   test("on this Windows machine, npm and git are found and npm runs without a shell", () => {
     assert.ok(resolveCommand("git"), "git");
     const npm = toolCommand("npm", ["--version"]);
-    assert.equal(npm.command, process.execPath, JSON.stringify(npm));
+    const shim = resolveCommand("npm");
+    assert.equal(npm.command, process.execPath, `${JSON.stringify(npm)}\n${shim ? fs.readFileSync(shim, "utf8") : "npm not found"}`);
     const r = spawnSync(npm.command, npm.args, { encoding: "utf8" });
     assert.match(r.stdout, /^\d+\.\d+\.\d+/);
   });

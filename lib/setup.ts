@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { git } from "./git";
-import { gitShell, killTree, spawnTool } from "./platform";
+import { envValue, gitShell, killTree, spawnTool } from "./platform";
 
 /**
  * Worktree setup: a fresh worktree has none of the untracked files a project needs to run.
@@ -130,7 +130,15 @@ function run(cmd: string, args: string[], cwd: string, opts: { signal?: AbortSig
     const keep = (d: Buffer) => (out = (out + d.toString()).slice(-4000));
     child.stdout!.on("data", keep);
     child.stderr!.on("data", keep);
-    const kill = () => killTree(child, "SIGTERM", { group: true });
+    const kill = () => {
+      killTree(child, "SIGTERM", { group: true });
+      // Windows: if anything the command started outlives taskkill, it still holds our pipes, and "close"
+      // would wait for it. Let go of them so Stop and timeouts return now.
+      if (win) {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      }
+    };
     opts.signal?.addEventListener("abort", kill, { once: true });
     const timer = setTimeout(kill, opts.timeout ?? INSTALL_TIMEOUT);
     const done = (r: RunResult) => {
@@ -211,8 +219,12 @@ export function setupCommand(worktree: string, platform: NodeJS.Platform = proce
   }
   if (!fs.existsSync(sh)) return undefined;
   if (platform !== "win32") return { name: ".seamwell/setup.sh", cmd: "sh", args: [sh] };
-  const shell = gitShell({ env: { ...process.env, ...env } });
-  return shell ? { name: ".seamwell/setup.sh", cmd: shell, args: [sh] } : { name: ".seamwell/setup.sh", missing: true as const };
+  const all = { ...process.env, ...env };
+  const shell = gitShell({ env: all });
+  if (!shell) return { name: ".seamwell/setup.sh", missing: true as const };
+  // Git's Unix tools (sleep, cp, sed…) live beside its sh.exe: put them first on PATH, as Git Bash does.
+  const PATH = [path.dirname(shell), envValue(all, "PATH", platform)].filter(Boolean).join(";");
+  return { name: ".seamwell/setup.sh", cmd: shell, args: [sh], env: { PATH } };
 }
 
 async function setupScript(o: SetupOptions) {
@@ -225,7 +237,7 @@ async function setupScript(o: SetupOptions) {
   const start = Date.now();
   const r = await run(c.cmd, c.args, o.worktree, {
     signal: o.signal,
-    env: { ...o.env, SEAMWELL_REPO: o.repo, SEAMWELL_WORKTREE: o.worktree },
+    env: { ...o.env, ...("env" in c ? c.env : {}), SEAMWELL_REPO: o.repo, SEAMWELL_WORKTREE: o.worktree },
   });
   if (o.signal?.aborted) return;
   if (r.code === 0) o.onStep({ ok: true, text: `Ran ${c.name} in ${secs(start)}`, detail: tail(r.out) || undefined });

@@ -91,18 +91,29 @@ export function shimTarget(file) {
     return undefined;
   }
   const dir = path.dirname(file) + path.sep;
+  // Every value each variable is set to: npm.cmd sets NPM_CLI_JS twice (the second only if a file exists).
   const vars = new Map();
-  for (const m of text.matchAll(/^\s*SET\s+"?(\w+)=([^"\r\n]*)"?\s*$/gim)) vars.set(m[1].toUpperCase(), m[2]);
-  const expand = (s) =>
-    s
-      .replace(/%~dp0%?|%dp0%/gi, dir)
-      .replace(/%(\w+)%/g, (all, v) => (vars.has(v.toUpperCase()) ? vars.get(v.toUpperCase()).replace(/%~dp0%?|%dp0%/gi, dir) : all));
+  for (const m of text.matchAll(/^\s*SET\s+"?(\w+)=([^"\r\n]*)"?\s*$/gim)) {
+    const k = m[1].toUpperCase();
+    vars.set(k, [...(vars.get(k) ?? []), m[2]]);
+  }
+  /** Every way `s` can expand, a few levels deep. */
+  const expand = (s, depth = 0) => {
+    s = s.replace(/%~dp0%?|%dp0%/gi, dir);
+    const m = /%(\w+)%/.exec(s);
+    if (!m || depth > 3) return [s];
+    const values = vars.get(m[1].toUpperCase());
+    if (!values) return [];
+    return values.flatMap((v) => expand(s.slice(0, m.index) + v + s.slice(m.index + m[0].length), depth + 1));
+  };
   // The line that passes the arguments on (`%*`) names the script.
   for (const line of text.split(/\r?\n/).reverse()) {
     if (!line.includes("%*")) continue;
     for (const m of line.matchAll(/"([^"]+)"/g)) {
-      const p = path.normalize(expand(m[1]).replace(/[\\/]+/g, path.sep));
-      if (NODE_SCRIPT.test(p) && isFile(p)) return p;
+      for (const e of expand(m[1])) {
+        const p = path.normalize(e.replace(/[\\/]+/g, path.sep));
+        if (NODE_SCRIPT.test(p) && isFile(p)) return p;
+      }
     }
   }
   return undefined;
@@ -142,22 +153,43 @@ export function toolCommand(bin, args = [], { env = process.env, platform = proc
   return { command: file, args, verbatim: false };
 }
 
+/**
+ * An environment for a child process. On Windows, names ignore case, so `{ ...process.env, PATH }`
+ * would hold both `Path` and `PATH` and the child would see either: the later one wins here.
+ */
+export function childEnv(env, platform = process.platform) {
+  if (!env || platform !== "win32") return env;
+  const out = {};
+  const keys = new Map();
+  for (const [k, v] of Object.entries(env)) {
+    const prev = keys.get(k.toUpperCase());
+    if (prev !== undefined) delete out[prev];
+    keys.set(k.toUpperCase(), k);
+    out[k] = v;
+  }
+  return out;
+}
+
+function toolOptions(c, opts) {
+  return { ...opts, ...(opts?.env ? { env: childEnv(opts.env) } : {}), windowsHide: true, windowsVerbatimArguments: c.verbatim || undefined };
+}
+
 /** `child_process.spawn` for another program (an agent, git, gh, npm…), found and started as above. */
 export function spawnTool(bin, args = [], opts = {}) {
-  const c = toolCommand(bin, args, { env: opts.env ?? process.env });
-  return spawn(c.command, c.args, { ...opts, windowsHide: true, windowsVerbatimArguments: c.verbatim || undefined });
+  const c = toolCommand(bin, args, { env: childEnv(opts.env ?? process.env) });
+  return spawn(c.command, c.args, toolOptions(c, opts));
 }
 
 /** `child_process.spawnSync`, the same way. */
 export function spawnToolSync(bin, args = [], opts = {}) {
-  const c = toolCommand(bin, args, { env: opts.env ?? process.env });
-  return spawnSync(c.command, c.args, { ...opts, windowsHide: true, windowsVerbatimArguments: c.verbatim || undefined });
+  const c = toolCommand(bin, args, { env: childEnv(opts.env ?? process.env) });
+  return spawnSync(c.command, c.args, toolOptions(c, opts));
 }
 
 /** `child_process.execFile`, the same way (callback style, so it can be promisified). */
 export function execTool(bin, args, opts, cb) {
-  const c = toolCommand(bin, args, { env: opts?.env ?? process.env });
-  return execFile(c.command, c.args, { ...opts, windowsHide: true, windowsVerbatimArguments: c.verbatim || undefined }, cb);
+  const c = toolCommand(bin, args, { env: childEnv(opts?.env ?? process.env) });
+  return execFile(c.command, c.args, toolOptions(c, opts), cb);
 }
 
 /** Whether a command is installed (found on PATH, or where its path points). */
@@ -223,15 +255,17 @@ export function stripCwd(text, cwd, platform = process.platform) {
 
 /**
  * Git for Windows' `sh.exe`, for running a repo's shell scripts on Windows. Found next to `git`
- * (`…\Git\cmd\git.exe` → `…\Git\bin\sh.exe`), else as `sh` on PATH. Never WSL's `bash.exe`,
- * which runs in Linux with different paths.
+ * (`…\Git\cmd\git.exe` → `…\Git\usr\bin\sh.exe`), else as `sh` on PATH. Never WSL's `bash.exe`,
+ * which runs in Linux with different paths. The real shell in `usr\bin` is preferred over the
+ * `bin\sh.exe` launcher, so stopping it stops the script and not just a launcher in front of it;
+ * its folder must then go first on PATH (the launcher would have done that), which `dir` is for.
  */
 export function gitShell({ env = process.env, platform = process.platform } = {}) {
   const git = resolveCommand("git", { env, platform });
   if (git) {
     for (const up of ["..", path.join("..", ".."), path.join("..", "..", "..")]) {
       const root = path.resolve(path.dirname(git), up);
-      for (const rel of [path.join("bin", "sh.exe"), path.join("usr", "bin", "sh.exe")]) {
+      for (const rel of [path.join("usr", "bin", "sh.exe"), path.join("bin", "sh.exe")]) {
         if (isFile(path.join(root, rel))) return path.join(root, rel);
       }
     }

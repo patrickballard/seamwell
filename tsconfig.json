@@ -37,7 +37,9 @@
     ".next-fake/types/**/*.ts",
     ".next-fake/dev/types/**/*.ts",
     ".next-pkg/types/**/*.ts",
-    ".next-pkg/dev/types/**/*.ts"
+    ".next-pkg/dev/types/**/*.ts",
+    ".next-smoke/types/**/*.ts",
+    ".next-smoke/dev/types/**/*.ts"
   ],
   "exclude": [
     ".claude/worktrees",

@@ -10,7 +10,8 @@ import { createWorktree, forkWorktree, worktreeDiff } from "./git";
 const tmp = (name: string) => fs.mkdtempSync(path.join(os.tmpdir(), `sw-cp-${name}-`));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
 const ID = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-const read = (dir: string, f: string) => fs.readFileSync(path.join(dir, f), "utf8");
+// Git for Windows checks files out with CRLF line endings (core.autocrlf=true), restores included.
+const read = (dir: string, f: string) => fs.readFileSync(path.join(dir, f), "utf8").replace(/\r\n/g, "\n");
 const write = (dir: string, f: string, text: string) => {
   fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
   fs.writeFileSync(path.join(dir, f), text);
@@ -108,7 +109,8 @@ test("restore keeps file modes and handles a file turning into a folder", async 
   fs.chmodSync(path.join(wt, "run.sh"), 0o644);
   restoreCheckpoint(wt, "t3", cp);
   assert.equal(read(wt, "thing"), "a file\n");
-  assert.ok(fs.statSync(path.join(wt, "run.sh")).mode & 0o100, "executable bit restored");
+  // Windows has no Unix file modes (the data folder is locked with icacls instead).
+  if (process.platform !== "win32") assert.ok(fs.statSync(path.join(wt, "run.sh")).mode & 0o100, "executable bit restored");
 });
 
 test("checkpoint refs are deleted with the thread", async () => {

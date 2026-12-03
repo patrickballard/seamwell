@@ -45,7 +45,8 @@ test("copies ignored .env files (nested too), never tracked ones or ones inside 
   const { steps } = await prepare(repo, worktree);
   assert.match(steps[0].text, /^Copied 3 environment files: \.env, \.env\.local, apps\/web\/\.env\.development\.local$/);
   assert.equal(fs.readFileSync(path.join(worktree, ".env"), "utf8"), "SECRET=1\n");
-  assert.equal(fs.statSync(path.join(worktree, ".env")).mode & 0o777, 0o600, "keeps the file's permissions");
+  // Windows has no Unix file modes (the data folder is locked with icacls instead).
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(worktree, ".env")).mode & 0o777, 0o600, "keeps the file's permissions");
   assert.ok(!fs.existsSync(path.join(worktree, "node_modules")));
   // The copies are ignored, so archiving (git add -A) can never commit them.
   assert.equal(execFileSync("git", ["-C", worktree, "status", "--porcelain"]).toString(), "");
